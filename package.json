@@ -1,6 +1,7 @@
 {
   "name": "perchdock-ui",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "version": "4.7.0-beta.19",
   "type": "module",
   "scripts": {

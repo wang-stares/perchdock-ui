@@ -5,12 +5,12 @@
 <h1 align="center">栖坞 / PerchDock</h1>
 
 <p align="center">
-  <strong>PerchDock UI</strong> · 前端源码开源 · Windows 完整应用可下载<br />
+  <strong>PerchDock UI</strong> · 前端源码公开（非商用） · Windows 完整应用可下载<br />
   React 19 + TypeScript + Vite 的 Windows 桌面端界面
 </p>
 
 <p align="center">
-  <code>v4.4.0</code> · <code>MIT</code>
+  <code>v4.6.0</code> · <code>PolyForm Noncommercial</code>
 </p>
 
 <p align="center">
@@ -94,8 +94,12 @@ src/
 
 ## 许可
 
-前端代码以 MIT 许可发布，见 [LICENSE](LICENSE)。
+前端代码以 **PolyForm Noncommercial 1.0.0** 发布，见 [LICENSE](LICENSE)：**允许非商用**的使用、修改与再分发，**禁止商用**（含用于商业产品或服务）。需要商用授权请单独联系作者。
 
-Releases 中的完整应用二进制、后端与安装器源码不因本仓库的 MIT 许可而开源，相关权利保留。
+> 这不是 OSI 意义上的「开源」——开源定义要求允许商用，这里是「源码公开 + 非商用」。个人学习、研究、试验、业余项目，以及慈善机构、学校、公共研究机构、政府机构等非商业组织的使用都在许可范围内。
 
-「栖坞」「星坞 StarDock」「PerchDock」名称、图标与品牌视觉不在 MIT 许可范围内；如需再分发产品或使用品牌标识，请先获得授权。
+Releases 中的完整应用二进制、后端与安装器源码不在本许可范围内，相关权利保留。
+
+2026-12-06 之前已经按 MIT 发布的版本与提交仍然按 MIT 授权，本许可不追溯既往。
+
+「栖坞」「星坞 StarDock」「PerchDock」名称、图标与品牌视觉不在本许可范围内；如需再分发产品或使用品牌标识，请先获得授权。
