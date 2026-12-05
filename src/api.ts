@@ -47,7 +47,7 @@ export function apiConfig() { return config }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('X-Tianshu-Token', config.token)
+  headers.set('X-PerchDock-Token', config.token)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const res = await fetch(config.baseUrl + path, { ...init, headers })
   if (!res.ok) {
@@ -122,7 +122,7 @@ export const api = {
   /** 字体文件带 token 取成 Blob；前端用 FontFace 注册，避免把 token 拼进 CSS。 */
   fontBlob: async (id: string): Promise<Blob> => {
     const res = await fetch(`${config.baseUrl}/api/fonts/${encodeURIComponent(id)}/file`, {
-      headers: { 'X-Tianshu-Token': config.token },
+      headers: { 'X-PerchDock-Token': config.token },
     })
     if (!res.ok) throw new Error(await res.text().catch(() => '字体文件读不到'))
     return res.blob()
@@ -132,7 +132,7 @@ export const api = {
     form.append('file', file)
     const res = await fetch(config.baseUrl + '/api/fonts/upload', {
       method: 'POST',
-      headers: { 'X-Tianshu-Token': config.token },
+      headers: { 'X-PerchDock-Token': config.token },
       body: form,
     })
     if (!res.ok) {
@@ -202,7 +202,7 @@ function isTauriRuntime() {
 
 /** 退出并安装必须由桌面壳执行：先停本地内核，再拉起安装器，最后退出自身。 */
 export async function installUpdate(path: string, expectedSha: string, version: string): Promise<void> {
-  if (!isTauriRuntime()) throw new Error('当前不在天枢客户端内，无法执行应用内升级。')
+  if (!isTauriRuntime()) throw new Error('当前不在栖坞客户端内，无法执行应用内升级。')
   const core = await import('@tauri-apps/api/core')
   await core.invoke('install_update', { path, expectedSha, version })
 }
@@ -219,7 +219,7 @@ export async function streamChat(
   onChunk: (chunk: StreamChunk) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Tianshu-Token': config.token })
+  const headers = new Headers({ 'Content-Type': 'application/json', 'X-PerchDock-Token': config.token })
   const res = await fetch(config.baseUrl + '/api/chat/stream', { method: 'POST', headers, body: JSON.stringify(body), signal })
   if (!res.ok || !res.body) throw new Error(await res.text().catch(() => '对话服务不可用'))
   const reader = res.body.getReader()
@@ -294,7 +294,7 @@ const AGENT_MAX_RETRIES = 6
  * - 解析 `id:` 行（`<runId>:<seq>`），`seq <= lastSeq` 的帧直接丢弃；无 id 帧（`replay_gap` 提示）不推进游标；
  * - 没收到终态（`done` / `error`）就 EOF、读取中断、连接被重置或收到 5xx/429，且不是用户主动 abort：有限退避重连——
  *   已知 runId 走 `GET /api/agent/runs/{runId}/stream?after=<lastSeq>`，
- *   尚未拿到 runId 时用同一 body 与同一 `X-Tianshu-Request-Id` 重发 POST；
+ *   尚未拿到 runId 时用同一 body 与同一 `X-PerchDock-Request-Id` 重发 POST；
  * - 收到任意帧即重置退避；4xx 为确定性失败直接抛；`code === "run_expired"` 不再重试，直接向调用方报错；
  * - 用户主动 abort 不触发重连。
  */
@@ -319,7 +319,7 @@ export async function streamAgent(
     let fatalError: Error | null = null
 
     try {
-      const headers = new Headers({ 'Content-Type': 'application/json', 'X-Tianshu-Token': config.token })
+      const headers = new Headers({ 'Content-Type': 'application/json', 'X-PerchDock-Token': config.token })
       let res: Response
       try {
         if (runId) {
@@ -328,7 +328,7 @@ export async function streamAgent(
             { headers, signal },
           )
         } else {
-          headers.set('X-Tianshu-Request-Id', requestId)
+          headers.set('X-PerchDock-Request-Id', requestId)
           res = await fetch(config.baseUrl + '/api/agent/stream', { method: 'POST', headers, body: JSON.stringify(body), signal })
         }
       } catch (err) {

@@ -136,10 +136,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const [runModel, setRunModel] = useState('')   // 本次执行真正用的那一份（run 帧给的）
   // 会话列折叠：与左栏一样只有展开/折叠两档，**没有拖拽调宽的边框**。
   const [sessionsCollapsed, setSessionsCollapsed] = useState<boolean>(() => {
-    try { return localStorage.getItem('stardock.sessionsCollapsed') === '1' } catch { return false }
+    try { return localStorage.getItem('perchdock.sessionsCollapsed') === '1' } catch { return false }
   })
   useEffect(() => {
-    try { localStorage.setItem('stardock.sessionsCollapsed', sessionsCollapsed ? '1' : '0') } catch { /* 忽略 */ }
+    try { localStorage.setItem('perchdock.sessionsCollapsed', sessionsCollapsed ? '1' : '0') } catch { /* 忽略 */ }
   }, [sessionsCollapsed])
   const [input, setInput] = useState('')
   const [images, setImages] = useState<AttachedImage[]>([])
@@ -177,17 +177,17 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const [subtasks, setSubtasks] = useState<{ taskId: string; label: string; status: string; detail: string; ms: number; ok: boolean; phase: string }[]>([])
   // 右栏两个视图：概览 / 工作区。选择记在本地，用户在哪里看过文件就停在哪里。
   const [rightView, setRightView] = useState<'overview' | 'workspace'>(() => {
-    try { return localStorage.getItem('stardock.rightView') === 'workspace' ? 'workspace' : 'overview' } catch { return 'overview' }
+    try { return localStorage.getItem('perchdock.rightView') === 'workspace' ? 'workspace' : 'overview' } catch { return 'overview' }
   })
   // 右栏可拖宽、可折成图标条：把「面板挤掉编辑区」这种抱怨挡在前面（各家被骂最多的就是不能调宽）
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     try {
-      const raw = Number(localStorage.getItem('stardock.inspectorWidth') ?? 0)
+      const raw = Number(localStorage.getItem('perchdock.inspectorWidth') ?? 0)
       return raw >= 300 && raw <= 760 ? raw : 340
     } catch { return 340 }
   })
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('stardock.inspectorOpen') !== '0' } catch { return true }
+    try { return localStorage.getItem('perchdock.inspectorOpen') !== '0' } catch { return true }
   })
   // 窄窗（最小 980）放不下右栏时改成抽屉：覆盖在对话区上方，不挤栅格，也不再把入口禁用。
   // drawerOpen 本身不持久化——窗口回到宽屏时它会自动并回右栏。
@@ -196,8 +196,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   function persistInspector(width: number, open: boolean) {
     try {
-      localStorage.setItem('stardock.inspectorWidth', String(Math.round(width)))
-      localStorage.setItem('stardock.inspectorOpen', open ? '1' : '0')
+      localStorage.setItem('perchdock.inspectorWidth', String(Math.round(width)))
+      localStorage.setItem('perchdock.inspectorOpen', open ? '1' : '0')
     } catch { /* 隐私模式忽略 */ }
   }
   const [goal, setGoal] = useState<GoalSnapshot | null>(null)
@@ -226,12 +226,55 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 本轮从点发送开始计时：过程块顶部的「用时」算上模型思考，不只算工具本身。
   const runStartRef = useRef(0)
 
+  // 拖拽选择守卫：按住左键在消息区选文字期间，暂停「流式写 DOM」与「自动滚底」。
+  // WebView2/Chromium 在拖拽选择期间变更 DOM + 程序化写 scrollTop 有触发输入卡死的已知回归
+  // （crbug 559347435 / 559795247；节点在拖拽中被移除的旧例 crbug 41327805），ADM 桌面端踩过同一类问题。
+  // 守卫期间只攒缓冲，抬键 / 失焦 / 10 秒兜底后补一次，终态不丢。
+  // 边界：工具卡与终稿消息照常落（React 按 key 原地更新，不整块重建消息区），
+  // 这里只挡最危险的三类写——流式正文、思考增量、scrollTop。
+  const selectingRef = useRef(false)
+  const selectTimer = useRef<number | null>(null)
+  const pendingThinking = useRef('')
+  const pendingScroll = useRef(false)
+
+  function beginSelectGuard() {
+    if (selectingRef.current) return
+    selectingRef.current = true
+    if (selectTimer.current !== null) window.clearTimeout(selectTimer.current)
+    // mouseup 丢了也有兜底：10 秒后自动收守卫，不会把流式输出永久卡住。
+    selectTimer.current = window.setTimeout(endSelectGuard, 10000)
+  }
+
+  function endSelectGuard() {
+    if (!selectingRef.current) return
+    selectingRef.current = false
+    if (selectTimer.current !== null) { window.clearTimeout(selectTimer.current); selectTimer.current = null }
+    // 延后到下一宏任务：mouseup 之后浏览器紧接着派发 click，立刻重绘会把点击目标换掉。
+    window.setTimeout(() => {
+      if (streamBuf.current) setStreamText(streamBuf.current)
+      if (pendingThinking.current) {
+        const extra = pendingThinking.current
+        pendingThinking.current = ''
+        setRunThinking(prev => prev + extra)
+      }
+      if (pendingScroll.current) {
+        pendingScroll.current = false
+        const el = messageListRef.current
+        if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
+      }
+    }, 0)
+  }
+
   /** 30 次/秒把增量刷进界面；同一帧里来多个 token 只算一次渲染。 */
   function pushStreamText(next: string) {
     streamBuf.current = next
+    // 选区期间只攒缓冲，不写 DOM；抬键时 endSelectGuard 一次补齐。
+    if (selectingRef.current) return
     if (streamTimer.current !== null) return
     streamTimer.current = window.setTimeout(() => {
       streamTimer.current = null
+      // 定时器到点时可能已经进入选区：这次不写，留给收守卫时补。
+      if (selectingRef.current) return
       setStreamText(streamBuf.current)
     }, 32)
   }
@@ -323,6 +366,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 直接按帧贴住 scrollTop；用户往上翻看历史时 stickToBottom 变 false，不会被拽回来。
   useEffect(() => {
     if (!stickToBottom.current) return
+    // 选区期间不写 scrollTop（会与浏览器原生的「选择自动滚动」互抢），收守卫时补一帧。
+    if (selectingRef.current) { pendingScroll.current = true; return }
     // 一帧最多写一次 scrollTop：文本按 30 次/秒刷新，滚动也只跟一帧一次，
     // 不再像旧实现那样每个 token 重启一段 smooth scroll。
     if (scrollFrame.current !== null) return
@@ -378,7 +423,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   function changeRightView(next: 'overview' | 'workspace') {
     setRightView(next)
-    try { localStorage.setItem('stardock.rightView', next) } catch { /* 隐私模式忽略 */ }
+    try { localStorage.setItem('perchdock.rightView', next) } catch { /* 隐私模式忽略 */ }
   }
 
   async function loadGoal(sessionId: string) {
@@ -516,7 +561,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (!active) return
     try {
       const payload = await api.exportSession(active.id)
-      downloadJson(`天枢会话-${sessionFileStem(active.title)}.json`, payload)
+      downloadJson(`栖坞会话-${sessionFileStem(active.title)}.json`, payload)
       toast('当前会话已导出')
     } catch (e) { toast(e instanceof Error ? e.message : '导出会话失败') }
   }
@@ -543,7 +588,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       await refreshSessions(imported.id)
       toast('会话已导入')
     } catch (e) {
-      toast(e instanceof Error ? e.message : '导入会话失败：文件不是天枢会话')
+      toast(e instanceof Error ? e.message : '导入会话失败：文件不是栖坞会话')
     }
   }
 
@@ -617,6 +662,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         setRunModel(event.boundModel || event.model || '')
         setRunId(event.runId)
         setRunThinking('')
+        pendingThinking.current = ''
         setTimeline([])
         setTodo([])
         setSubtasks([])
@@ -627,6 +673,14 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         pushStreamText(streamBuf.current + event.text)
         break
       case 'thinking':
+        // 思考增量同样会重绘消息区：选区期间先攒着，收守卫时一次补齐。
+        if (selectingRef.current) { pendingThinking.current += event.text; break }
+        if (pendingThinking.current) {
+          const extra = pendingThinking.current
+          pendingThinking.current = ''
+          setRunThinking(prev => prev + extra + event.text)
+          break
+        }
         setRunThinking(prev => prev + event.text)
         break
       case 'tool':
@@ -743,6 +797,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     setStopNote('')
     setTimeline([])
     setRunThinking('')
+    pendingThinking.current = ''
     setTodo([])
     setSubtasks([])
     if (!followPlan) setApprovedPlan('')
@@ -835,6 +890,19 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (streamTimer.current !== null) window.clearTimeout(streamTimer.current)
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current)
     if (sendingRef.current) stopRef.current()
+  }, [])
+
+  // 抬键与失焦都要收守卫：mouseup 可能落在消息区之外，所以挂在 window 上并用捕获阶段。
+  useEffect(() => {
+    const end = () => endSelectGuard()
+    window.addEventListener('mouseup', end, true)
+    window.addEventListener('blur', end)
+    return () => {
+      window.removeEventListener('mouseup', end, true)
+      window.removeEventListener('blur', end)
+      if (selectTimer.current !== null) { window.clearTimeout(selectTimer.current); selectTimer.current = null }
+      selectingRef.current = false
+    }
   }, [])
 
   const metrics = useMemo(() => {
@@ -981,7 +1049,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           </div>
         )}
         {message.thinking && <ThinkingRow text={message.thinking} mode={workDisplay} />}
-        <div className={`msg-meta ${message.role}`}>{message.role === 'assistant' ? '天枢' : (
+        <div className={`msg-meta ${message.role}`}>{message.role === 'assistant' ? '栖坞' : (
           <>
             {typeof message.turnIndex === 'number' && (
               <button
@@ -1001,6 +1069,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   /** 过程块展开/收起会改上方高度：贴底时补一帧，阅读位置不被推走。 */
   function pinBottom() {
     if (!stickToBottom.current) return
+    if (selectingRef.current) { pendingScroll.current = true; return }
     const el = messageListRef.current
     if (!el) return
     requestAnimationFrame(() => { el.scrollTop = el.scrollHeight })
@@ -1094,7 +1163,15 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           {sending && <button className="btn" onClick={stop}><CircleStop />停止</button>}
         </div>
 
-        <div className="messages" ref={messageListRef} onScroll={event => {
+        <div className="messages" ref={messageListRef}
+          onMouseDown={beginSelectGuard}
+          onDragStart={event => {
+            // 从已有文字选区发起的原生拖拽会把选区内容拖走，WebView2 上同样可能卡死输入；拖图片照常。
+            if ((event.target as HTMLElement | null)?.closest('img')) return
+            const selection = window.getSelection()
+            if (selection && selection.toString().length > 0) event.preventDefault()
+          }}
+          onScroll={event => {
           const el = event.currentTarget
           // 离底 64px 以内都算「跟着看」；用户主动往上翻后就不再贴底，回到底部自动恢复。
           stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64
@@ -1134,7 +1211,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               {streamText && (
                 <div className="message assistant">
                   <div className="msg-body assistant"><span className="msg-avatar">星</span><MarkdownBody content={streamText} streaming /><span className="caret" /></div>
-                  <div className="msg-meta">{sending ? '正在生成…' : '天枢'}</div>
+                  <div className="msg-meta">{sending ? '正在生成…' : '栖坞'}</div>
                 </div>
               )}
             </>
@@ -1430,7 +1507,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           {!goal && !goalOpen && (
             <div className="route-detail" style={{ lineHeight: 1.7 }}>
               给一件要好几轮才能做完的事设一个目标：内核会按轮次、token、墙钟三笔预算记账，
-              用尽就停下来等你，而不是假装做完。暂停后重启天枢不会自己接着跑。
+              用尽就停下来等你，而不是假装做完。暂停后重启栖坞不会自己接着跑。
               <div style={{ marginTop: 8 }}>
                 <button className="btn ghost sm" disabled={sending} onClick={() => { setGoalOpen(true); setEvidence([]) }}><Target />设定目标</button>
               </div>

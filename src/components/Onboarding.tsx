@@ -70,8 +70,8 @@ function buildSteps(context: TourContext): TourStep[] {
     {
       id: 'welcome',
       eyebrow: '首次使用',
-      title: '欢迎使用天枢',
-      copy: '天枢将模型、推理与会话全部保留在本机。接下来用一两分钟完成「选择模型 → 下载 → 对话」，即可开始第一次对话。',
+      title: '欢迎使用栖坞',
+      copy: '栖坞将模型、推理与会话全部保留在本机。接下来用一两分钟完成「选择模型 → 下载 → 对话」，即可开始第一次对话。',
       icon: Sparkles,
       points: [
         { icon: Boxes, title: '模型库', text: '依据本机内存与显存筛选可运行的量化档位，并在卡片中给出评估结论。' },

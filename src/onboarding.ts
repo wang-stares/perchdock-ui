@@ -1,5 +1,5 @@
 /** 首次进入引导只在第一次成功启动后出现一次；按设备保存。 */
-const ONBOARDING_KEY = 'stardock.onboarding.v1'
+const ONBOARDING_KEY = 'perchdock.onboarding.v1'
 
 export function hasSeenOnboarding(): boolean {
   try {

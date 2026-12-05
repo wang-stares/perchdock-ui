@@ -2,7 +2,7 @@ name: Build bridge
 
 # 构建桥：私有库 Actions 额度被账单拦住时，用公开仓库的免费额度构建。
 #
-# 这个文件刻意只做四件事：检出源码、装工具链、调用源码仓库里的构建入口、上传产物。
+# 这个文件刻意只做五件事：检出源码、装工具链、调用源码仓库里的构建入口、给产物出来源证明、上传产物。
 # 发版步骤的细节——用哪些脚本、什么顺序、运行时取哪个构建、怎么硬化怎么签名——全部在源码
 # 仓库自己的构建脚本里，不写在这里：公开仓库的 workflow 不该把内部结构与发布流程摊开给人看。
 # 要改构建步骤，改源码仓库那个入口脚本，不要往这个文件里加 run 块。
@@ -26,6 +26,10 @@ on:
 
 permissions:
   contents: read
+  # 产物来源证明（SLSA provenance）需要 OIDC 令牌与写证明的权限；证明本身是公开的，
+  # 只绑定「这些字节由这个仓库的这条流水线产出」，不含源码与内部结构。
+  id-token: write
+  attestations: write
 
 concurrency:
   group: bridge-${{ inputs.ref }}
@@ -76,6 +80,12 @@ jobs:
       - name: Build
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/bridge.ps1
+
+      # 产物来源证明：对 out/** 的每个文件出一份 SLSA provenance，第三方可用 gh attestation verify 核验。
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'out/**'
 
       - name: Keep the build log when it fails
         if: failure()

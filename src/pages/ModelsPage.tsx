@@ -368,7 +368,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
           <h2>本机模型</h2>
           <p>{runtime?.canControl
             ? '启动后一直驻留，避免下一次请求临时重新加载；关掉才会释放内存。'
-            : '这个后端的模型驻留由服务自己管理，天枢不接管启停。'}</p>
+            : '这个后端的模型驻留由服务自己管理，栖坞不接管启停。'}</p>
         </div>
         <div className="section-actions">
           <span className={running.length ? 'chip success' : 'chip'}>{running.length ? `${running.length} 份驻留` : '没有驻留'}</span>

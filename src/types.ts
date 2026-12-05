@@ -244,6 +244,8 @@ export interface AppSettings {
   inferenceThreads: number
   /** 页面动画开关：关掉后换页与浮层都直接切换；不跟随系统「减少动态效果」。 */
   motion: boolean
+  /** 换页效果：oneshot 一镜到底（两层同框整幅推移）/ fade 上浮淡入。只在页面动画打开时生效。 */
+  pageTransition: 'oneshot' | 'fade'
   /** 启动页动画：full 完整 / quick 快速。 */
   startupSplash: 'full' | 'quick'
   /** 启动后打开哪一页。 */

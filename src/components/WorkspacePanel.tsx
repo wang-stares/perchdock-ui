@@ -187,7 +187,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
   }
 
   const [address, setAddress] = useState(() => {
-    try { return localStorage.getItem('stardock.web.last') ?? '' } catch { return '' }
+    try { return localStorage.getItem('perchdock.web.last') ?? '' } catch { return '' }
   })
   const [page, setPage] = useState<WebFetchResult | null>(null)
   const [fetching, setFetching] = useState(false)
@@ -196,7 +196,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
     const url = (raw ?? address).trim()
     if (!url) { setError('先填一个网址。'); return }
     setAddress(url)
-    try { localStorage.setItem('stardock.web.last', url) } catch { /* 隐私模式忽略 */ }
+    try { localStorage.setItem('perchdock.web.last', url) } catch { /* 隐私模式忽略 */ }
     setFetching(true)
     setError('')
     try {

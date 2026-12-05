@@ -7,21 +7,22 @@ import { APP_VERSION } from '../version'
 export type LaunchPhase = 'connect' | 'probe' | 'ready' | 'error'
 
 /**
- * 启动页：一枚品牌星芒，两道光弧轨道。
+ * 启动页：码头（两根桩 + 水线）先出现，船从左侧滑进来停靠，字标下面一条进度线独立生长。
  *
- * 画面只有四样东西：缓慢流动的两团柔光、星芒与它的轨道、字标、一行阶段文案。
- * 进度不单独放进度条，而是**轨道本身被点亮**：外圈轨道按真实启动进度逐段点亮
- * （连接内核 22% → 读取硬件与偏好 64% → 准备完成 100%），另有一颗光点沿轨道匀速滑行。
+ * 画面只有四样东西：缓慢流动的两团柔光、码头与船、字标、一条进度线加一行阶段文案。
+ * 进度不画刻度盘：**一条线按真实启动进度从左长到右**（连接内核 22% → 读取硬件与偏好 64%
+ * → 准备完成 100%），线头带一个小圆点。船只做一次入场（滑入 + 停靠），停稳后随波轻晃；
+ * 就绪时「靠岸」轻轻一顿。船不跟着进度跑——这是用户选定的「船先滑入停靠」方案。
  * 颜色全部读应用主题令牌（强调色、文字、描边、底色），浅色 / 深色、色板与深浅分套
  * 强调色都会跟着变，不另起一套配色。
  *
  * **每一帧都只走合成器**：所有动效只用 `transform` 与 `opacity`，并且挂在独立的
- * HTML 层上（不挂在 SVG 子元素上），所以轨道点亮、光点滑行、星芒呼吸都不会触发
- * 重绘或重排，刷新率跟显示器走——120 / 144 Hz 屏上能跑到 120 / 144 帧。
+ * HTML 层上（不挂在 SVG 子元素上）；进度线用 `scaleX`、线头用 `translateX`、船用 `translateX`、
+ * 轻晃用 `translateY/rotate`，都不碰 `width`，所以不会触发重绘或重排，刷新率跟显示器走。
  *
  * 时间线（毫秒，从挂载算起），与 launch.css 里的动画延迟一一对应：
- * 0.00s 底色与柔光 → 0.10s 星芒入场 → 0.25s 柔光与远轨 → 0.45s 轨道与进度刻度
- * 0.55s / 0.68s「天」「枢」自遮罩下浮起 → 1.05s 阶段文案
+ * 0.00s 底色与柔光 → 0.10s 码头桩与水线 → 0.25s 船滑入停靠
+ * → 0.55s / 0.68s「栖」「坞」自遮罩下浮起 → 1.05s 进度线与阶段文案 → 1.30s 起船随波轻晃
  *
  * 入场走完（1.4s）之前不允许收场，满 2.6s 且内核就绪后再停 0.5s 展示「准备完成」，
  * 最后 0.56s 收场。冷启动 sidecar 慢时继续按真实进度等待，不提前收场。
@@ -45,25 +46,8 @@ const STAGES: Record<LaunchPhase, { percent: number; label: string }> = {
   error: { percent: 100, label: '本机内核没有响应' },
 }
 
-/** 进度刻度：36 段，每段一个独立合成层，只用 opacity 点亮。 */
-const ARC_SEGMENTS = 36
-/** 徽记画布 300×233（viewBox 360×280 等比缩放 0.8333），轨道半径换算成 CSS 像素。 */
-const ORBIT = { rx: 125, ry: 50, tilt: -12, cx: 150, cy: 50 }
-
-const SEGMENTS = Array.from({ length: ARC_SEGMENTS }, (_, index) => {
-  const t = (index / ARC_SEGMENTS) * Math.PI * 2
-  // 切线方向取参数方程的导数：椭圆上各段的朝向才贴着轨道。
-  const tangent = (Math.atan2(ORBIT.ry * Math.cos(t), -ORBIT.rx * Math.sin(t)) * 180) / Math.PI
-  return {
-    left: ORBIT.cx + ORBIT.rx * Math.cos(t),
-    top: ORBIT.cy + ORBIT.ry * Math.sin(t),
-    rotate: tangent,
-  }
-})
-
-/** 四角星芒：独立一层（70×70，中心 (42,42)），呼吸只动这一层的 transform。 */
-const STAR = 'M42 0C45.5 30 54 38.5 84 42 54 45.5 45.5 54 42 84 38.5 54 30 45.5 0 42 30 38.5 38.5 30 42 0Z'
-const STAR_CORE = 'M42 14C43.6 34 50 40.4 70 42 50 43.6 43.6 50 42 70 40.4 50 34 43.6 14 42 34 40.4 40.4 34 42 14Z'
+/** 生长线的 CSS 宽度；线头按它换算 translateX。 */
+const LINE_WIDTH = 320
 
 export function SplashScreen({ phase, error, quick = false, onRetry, onDone }: {
   phase: LaunchPhase
@@ -142,13 +126,13 @@ export function SplashScreen({ phase, error, quick = false, onRetry, onDone }: {
         ? '本机 sidecar 没有在预期时间内就绪。请检查端口占用、安装目录与日志，然后重新连接。'
         : error)
     : ''
-  const lit = isError ? 0 : Math.round((percent / 100) * ARC_SEGMENTS)
+  const progress = isError ? 0 : percent / 100
 
   return (
     <section
       className={`launch ${settled ? 'is-settled' : ''} ${quick ? 'is-quick' : ''} ${closing ? 'is-leaving' : ''}`}
       data-phase={phase}
-      aria-label={isError ? '本机内核没有响应' : '天枢正在启动'}
+      aria-label={isError ? '本机内核没有响应' : '栖坞正在启动'}
       aria-busy={phase !== 'ready' && !isError}
     >
       <div className="launch-aura" aria-hidden><i /><i /></div>
@@ -156,76 +140,49 @@ export function SplashScreen({ phase, error, quick = false, onRetry, onDone }: {
       <header className="launch-chrome" data-tauri-drag-region>
         <div className="launch-brand" data-tauri-drag-region>
           <BrandMark size={22} />
-          <span>天枢</span>
+          <span>栖坞</span>
         </div>
         <div className="launch-chrome-spacer" data-tauri-drag-region />
         <WindowControls />
       </header>
 
       <main className="launch-stage">
-        <div className="launch-emblem" aria-hidden>
-          {/* 柔光与远轨：静态内容，只做一次 opacity 淡入。 */}
-          <svg className="launch-emblem-glow" viewBox="0 40 360 280">
-            <defs>
-              <radialGradient id="lq-bloom" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="var(--emblem)" stopOpacity="0.30" />
-                <stop offset="52%" stopColor="var(--emblem)" stopOpacity="0.08" />
-                <stop offset="100%" stopColor="var(--emblem)" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <circle cx="180" cy="180" r="150" fill="url(#lq-bloom)" />
-            <ellipse cx="180" cy="180" rx="172" ry="74" transform="rotate(-12 180 180)" fill="none" stroke="var(--line-strong)" strokeWidth="1" />
+        {/* 码头：两根桩 + 水线是静态层；船是独立 HTML 层，从左侧滑进来停靠。
+            器物用项目自绘图标同一套语言：圆头描边、不填充（docs/design.md「首页九行的图标是自绘的一套」）。 */}
+        <div className="launch-dock" aria-hidden>
+          <svg className="launch-dock-base" viewBox="0 0 300 190" fill="none" strokeLinecap="round">
+            <line x1="47" y1="166" x2="253" y2="166" stroke="var(--emblem)" strokeOpacity="0.55" strokeWidth="4" />
+            <line x1="60" y1="59" x2="60" y2="163" stroke="var(--emblem)" strokeWidth="7" />
+            <line x1="240" y1="59" x2="240" y2="163" stroke="var(--emblem)" strokeWidth="7" />
           </svg>
-
-          {/* 底轨、近轨光弧与卫星点：同样静态。 */}
-          <svg className="launch-emblem-rings" viewBox="0 40 360 280">
-            <defs>
-              <linearGradient id="lq-arc" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="var(--emblem)" stopOpacity="0" />
-                <stop offset="46%" stopColor="var(--emblem)" stopOpacity="0.62" />
-                <stop offset="100%" stopColor="var(--emblem)" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <ellipse cx="180" cy="180" rx="150" ry="60" transform="rotate(-12 180 180)" fill="none" stroke="var(--line-strong)" strokeWidth="1" />
-            <ellipse cx="180" cy="180" rx="100" ry="38" transform="rotate(-12 180 180)" fill="none" stroke="url(#lq-arc)" strokeWidth="1.2" />
-            <circle cx="307" cy="188" r="3.4" fill="var(--emblem)" />
-          </svg>
-
-          {/* 进度刻度：36 段，各自一层，只用 opacity 点亮。 */}
-          <div className="launch-arc">
-            {SEGMENTS.map((segment, index) => (
-              <i
-                key={index}
-                className={index < lit ? 'is-lit' : ''}
-                style={{ left: `${segment.left}px`, top: `${segment.top}px`, transform: `translate(-50%, -50%) rotate(${segment.rotate}deg)` }}
-              />
-            ))}
-          </div>
-
-          {/* 滑行光点：先压缩再旋转才是椭圆轨道（压缩必须套在旋转外面），光点反向拉伸还原成圆。 */}
-          <div className="launch-runner">
-            <div className="launch-runner-squash">
-              <div className="launch-runner-spin"><i /></div>
+          <div className="launch-boat">
+            <div className="launch-boat-body">
+              <svg
+                className={`launch-boat-art ${phase === 'ready' ? 'is-ready' : ''}`}
+                viewBox="0 0 300 190"
+                fill="none"
+                stroke="var(--text)"
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="152" y1="63" x2="152" y2="125" />
+                <path d="M162 65 V119 H218 Z" />
+                <path d="M81 127 H219 A69 27 0 0 1 81 127 Z" />
+              </svg>
             </div>
-          </div>
-
-          {/* 星芒：独立一层，呼吸只动 transform。 */}
-          <div className="launch-star-wrap">
-            <svg viewBox="0 0 84 84">
-              <defs>
-                <linearGradient id="lq-star-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="var(--emblem-hi)" />
-                  <stop offset="100%" stopColor="var(--emblem)" />
-                </linearGradient>
-              </defs>
-              <path d={STAR} fill="url(#lq-star-fill)" />
-              <path className="launch-star-core" d={STAR_CORE} />
-            </svg>
           </div>
         </div>
 
-        <div className="launch-word" aria-label="天枢">
-          <span><i>天</i></span><span><i>枢</i></span>
+        <div className="launch-word" aria-label="栖坞">
+          <span><i>栖</i></span><span><i>坞</i></span>
+        </div>
+
+        {/* 进度线：底轨 + scaleX 的填充 + translateX 的线头，三层各自一个合成层，都不碰 width。 */}
+        <div className="launch-line" aria-hidden>
+          <div className="launch-line-track" />
+          <div className="launch-line-fill" style={{ transform: `scaleX(${progress})` }} />
+          <div className="launch-line-head" style={{ transform: `translateX(${progress * LINE_WIDTH}px)` }} />
         </div>
 
         <div className="launch-status" role="status" aria-live="polite">

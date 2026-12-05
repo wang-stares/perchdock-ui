@@ -20,6 +20,7 @@ import { ThemeIcon, StartupIcon, ChatIcon, FontIcon, ModelIcon, StorageIcon, Age
 import { defaultTintStrength, tintPresets, tintSolids, tintSwatchGroups } from '../theme/tint'
 import { accentPresets, onAccent } from '../theme/accent'
 import { appearancePresets, defaultAppearance, exportAppearance, parseAppearance } from '../theme/presets'
+import { LayeredStage } from '../motion/page'
 
 type SettingsGroupId = 'appearance' | 'accessibility' | 'startup' | 'inference' | 'storage' | 'agent' | 'chat' | 'fonts' | 'update' | 'diagnostics' | 'about'
 type SettingsSection = SettingsGroupId | 'about' | 'updates'
@@ -77,7 +78,7 @@ const sectionMeta: Record<SettingsSection, { eyebrow: string; title: string; des
   },
   about: {
     eyebrow: 'About',
-    title: '关于天枢',
+    title: '关于栖坞',
     description: '版本信息、应用框架、设计规范与上手指引。',
   },
   updates: {
@@ -186,7 +187,7 @@ function AutostartSettings() {
     setNote('')
     try {
       setState(await api.setAutostart(next, state?.startMinimized === true))
-      setNote(next ? '已写入当前用户的启动项，下次登录会启动天枢。' : '已移除当前用户的启动项。')
+      setNote(next ? '已写入当前用户的启动项，下次登录会启动栖坞。' : '已移除当前用户的启动项。')
     } catch (e) {
       setNote(e instanceof Error ? e.message : '修改开机自启失败')
     } finally { setBusy(false) }
@@ -217,7 +218,7 @@ function AutostartSettings() {
         <div className="setting-copy">
           <div className="setting-name">开机自启</div>
           <div className="setting-desc">
-            登录 Windows 后自动启动天枢。写入当前用户的 <code>Run</code> 启动项，不需要管理员权限；关掉开关会删掉这一项。
+            登录 Windows 后自动启动栖坞。写入当前用户的 <code>Run</code> 启动项，不需要管理员权限；关掉开关会删掉这一项。
           </div>
         </div>
         <Toggle
@@ -231,7 +232,7 @@ function AutostartSettings() {
         <div className="setting-copy">
           <div className="setting-name">登录后只在托盘待命</div>
           <div className="setting-desc">
-            只影响登录自启：启动后不弹主窗口，左键托盘图标恢复。手动打开天枢不受影响。
+            只影响登录自启：启动后不弹主窗口，左键托盘图标恢复。手动打开栖坞不受影响。
           </div>
         </div>
         <Toggle
@@ -792,9 +793,38 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">页面动画</div>
-            <div className="setting-desc">换页时新页内容做一次很短的上浮淡入，卡片底板与侧栏原地不动；关闭后直接切换。不跟随系统「减少动态效果」。</div>
+            <div className="setting-desc">换页与浮层的总开关：打开时按下面的「换页效果」过渡，关闭后全部直接切换。卡片底板与侧栏原地不动。不跟随系统「减少动态效果」。</div>
           </div>
           <Toggle checked={settings.motion} label="页面动画" onChange={next => onChange({ motion: next })} />
+        </div>
+
+        <div className={`setting-row ${settings.motion ? '' : 'is-disabled'}`}>
+          <div className="setting-copy">
+            <div className="setting-name">换页效果</div>
+            <div className="setting-desc" id="appearance-transition-desc">一镜到底：旧页与新页在同一个取景框里整幅推移，两层同时在场；上浮淡入：旧页当场换掉，新页做一次很短的上浮淡入。两种都只动内容层，卡片底板与侧栏不动。</div>
+          </div>
+          <div className="segmented" role="group" aria-label="换页效果" aria-describedby="appearance-transition-desc">
+            <button
+              type="button"
+              disabled={!settings.motion}
+              aria-pressed={settings.pageTransition === 'oneshot'}
+              aria-describedby="appearance-transition-desc"
+              className={settings.pageTransition === 'oneshot' ? 'active' : ''}
+              onClick={() => onChange({ pageTransition: 'oneshot' })}
+            >
+              一镜到底
+            </button>
+            <button
+              type="button"
+              disabled={!settings.motion}
+              aria-pressed={settings.pageTransition === 'fade'}
+              aria-describedby="appearance-transition-desc"
+              className={settings.pageTransition === 'fade' ? 'active' : ''}
+              onClick={() => onChange({ pageTransition: 'fade' })}
+            >
+              上浮淡入
+            </button>
+          </div>
         </div>
 
         <div className="settings-callout">
@@ -925,7 +955,7 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
       <section className="settings-card settings-detail-card">
         <div className="settings-detail-lead">
           <span className="chip">启动</span>
-          <span>只影响下一次打开天枢，不改系统启动项。</span>
+          <span>只影响下一次打开栖坞，不改系统启动项。</span>
         </div>
         <div className="setting-row">
           <div className="setting-copy">
@@ -1420,7 +1450,7 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
         <div className="edge0-head">
           <div>
             <div className="setting-name">Edge0 · 无界方舟</div>
-            <div className="setting-desc">连接本机 edge0-infer serve 的 OpenAI 兼容接口，默认 127.0.0.1:8000/v1；天枢不管理该进程，也不下载 106 GB 权重包。</div>
+            <div className="setting-desc">连接本机 edge0-infer serve 的 OpenAI 兼容接口，默认 127.0.0.1:8000/v1；栖坞不管理该进程，也不下载 106 GB 权重包。</div>
           </div>
           <span className={`chip ${edge0Online ? 'accent' : ''}`}>{edge0Online ? '服务在线' : '服务未连接'}</span>
         </div>
@@ -1433,7 +1463,7 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
           <input className="settings-input" value={alias} onChange={e => setAlias(e.target.value)} placeholder="edge0_145b" aria-label="Edge0 模型别名" />
         </div>
         <div className="setting-row edge0-field">
-          <div className="setting-copy"><div className="setting-name">权重目录</div><div className="setting-desc">可选，只用于生成启动命令；天枢不会读取或改动里面的文件。</div></div>
+          <div className="setting-copy"><div className="setting-name">权重目录</div><div className="setting-desc">可选，只用于生成启动命令；栖坞不会读取或改动里面的文件。</div></div>
           <input className="settings-input" value={modelDir} onChange={e => setModelDir(e.target.value)} placeholder="D:\Edge0\Edge0-145B-q3k" aria-label="Edge0 权重目录" />
         </div>
         <div className="edge0-actions">
@@ -1644,7 +1674,7 @@ function DownloadBehaviorSettings({ settings, onChange }: {
     <section className="settings-card settings-detail-card">
       <div className="settings-detail-lead">
         <span className="chip">下载与通知</span>
-        <span>并发数按应用启动时读取，改完要重启天枢；限速对每个下载任务单独生效，体积上限在选源阶段拦截。</span>
+        <span>并发数按应用启动时读取，改完要重启栖坞；限速对每个下载任务单独生效，体积上限在选源阶段拦截。</span>
       </div>
       <div className="setting-row">
         <div className="setting-copy">
@@ -2273,7 +2303,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
   const [noticeTone, setNoticeTone] = useState<'info' | 'error'>('info')
   const [outcome, setOutcome] = useState<UpdateOutcome | null>(null)
   const [skippedVersion, setSkippedVersion] = useState(() => {
-    try { return localStorage.getItem('stardock.update.skipped') ?? '' } catch { return '' }
+    try { return localStorage.getItem('perchdock.update.skipped') ?? '' } catch { return '' }
   })
   const { download, busy, installing, blocked, portableBlocked, installError, start, pause, install, reveal, percent } = useUpdateDownload((text) => showNotice(text, 'error'))
   const [confirming, setConfirming] = useState(false)
@@ -2523,8 +2553,8 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
               className="btn ghost sm"
               onClick={() => {
                 try {
-                  localStorage.removeItem('stardock.update.skipped')
-                  localStorage.removeItem('stardock.update.snooze')
+                  localStorage.removeItem('perchdock.update.skipped')
+                  localStorage.removeItem('perchdock.update.snooze')
                 } catch { /* 隐私模式忽略 */ }
                 setSkippedVersion('')
                 showNotice('已清除忽略记录，下次检查会重新提示这一版')
@@ -2758,8 +2788,8 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
       )}
 
       <div className="settings-callout">
-        版本检查只请求公开仓库 <strong>modeldock-ui</strong> 的 Release 接口；不带令牌、不上报设备信息。安装包下载到
-        %APPDATA%\ModelDock\updates，校验通过后才会执行应用内安装。自动检查与自动下载默认开启，可在此页关闭。绿色包（免安装版）不支持应用内升级。
+        版本检查只请求公开仓库 <strong>perchdock-ui</strong> 的 Release 接口；不带令牌、不上报设备信息。安装包下载到
+        %APPDATA%\PerchDock\updates，校验通过后才会执行应用内安装。自动检查与自动下载默认开启，可在此页关闭。绿色包（免安装版）不支持应用内升级。
         更新缓存的清理已放到「存储与数据」，避免更新页同时承担维护动作。
       </div>
     </>
@@ -2774,7 +2804,7 @@ function AboutSettings({ onReplayTour }: { onReplayTour: () => void }) {
       <div className="about-hero">
         <div className="about-mark"><BrandMark size={60} /></div>
         <div>
-          <div className="about-name">天枢</div>
+          <div className="about-name">栖坞</div>
           <div className="about-sub">v{APP_VERSION} · Tauri 2 + React · Miuix 设计规范</div>
         </div>
       </div>
@@ -2783,7 +2813,7 @@ function AboutSettings({ onReplayTour }: { onReplayTour: () => void }) {
         <div className="about-fact"><span>设计规范</span><strong>Miuix 蓝 #3482FF · 16dp 圆角</strong></div>
         <div className="about-fact"><span>窗口材质</span><strong>默认亚克力 · 云母原生色调 · 纯色不透明</strong></div>
         <div className="about-fact"><span>数据存储</span><strong>模型、会话与偏好均保存在本机</strong></div>
-        <div className="about-fact"><span>前端许可</span><strong>公开库 modeldock-ui；许可见仓库 LICENSE</strong></div>
+        <div className="about-fact"><span>前端许可</span><strong>公开库 perchdock-ui；许可见仓库 LICENSE</strong></div>
         <div className="about-fact">
           <span>上手指引</span>
           <span>
@@ -2972,6 +3002,7 @@ const searchIndex: SearchEntry[] = [
   { section: 'appearance', group: '外观与主题', title: '对比度', keywords: '对比度 高对比 文字 描边 无障碍 强光' },
   { section: 'appearance', group: '外观与主题', title: '代码块配色', keywords: '代码块 代码 配色 语法高亮 浅色 深色 跟随主题' },
   { section: 'appearance', group: '外观与主题', title: '页面动画', keywords: '动画 过渡 换页 动效 开关 浮层 一镜到底' },
+  { section: 'appearance', group: '外观与主题', title: '换页效果', keywords: '换页 效果 一镜到底 上浮 淡入 推移 动画 过渡 镜头' },
   { section: 'accessibility', group: '无障碍', title: '高对比模式', keywords: '无障碍 高对比 对比度 视力 弱视 文字 描边 强光' },
   { section: 'accessibility', group: '无障碍', title: '减少动态效果', keywords: '无障碍 动画 动效 减少动态 换页 过渡 晕动' },
   { section: 'accessibility', group: '无障碍', title: '放大点击区域', keywords: '无障碍 点击 区域 触控 按钮 目标 手部 44px' },
@@ -3012,7 +3043,7 @@ const searchIndex: SearchEntry[] = [
   { section: 'diagnostics', group: '日志与诊断', title: '开启本地诊断日志', keywords: '日志 诊断 log 开启 关闭 实时 留存' },
   { section: 'diagnostics', group: '日志与诊断', title: '按天数或按总量保留', keywords: '日志 保留 天数 总大小 清理 自动删除' },
   { section: 'diagnostics', group: '日志与诊断', title: '日志占用与预览', keywords: '日志 占用 大小 文件 预览 最近 复制 清空' },
-  { section: 'about', group: '关于', title: '关于天枢', keywords: '关于 版本 框架 许可 上手指引' },
+  { section: 'about', group: '关于', title: '关于栖坞', keywords: '关于 版本 框架 许可 上手指引' },
   { section: 'updates', group: '更新与公告', title: '版本更新公告', keywords: '版本 更新 公告 release notes 历史 本版 修复说明 更新说明' },
 ]
 
@@ -3025,18 +3056,23 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
   jumpTo?: { section: 'update' | 'updates'; id: number } | null
   onJumpHandled?: () => void
 }) {
-  // 首页与详情共用一个取景框：换的时候只重挂内容，详情做一次很短的入场，不搬整页。
+  // 首页与详情共用一个取景框：换的时候只换内容层，不搬整页；方向与「不播动画」由这里给。
   const [section, setSection] = useState<SettingsSection | null>(null)
   const [stageSeq, setStageSeq] = useState(0)
+  const [stageDir, setStageDir] = useState<1 | -1>(1)
+  const [stageInstant, setStageInstant] = useState(false)
   const [sourceState, setSourceState] = useState<ModelSourcesState | null>(null)
   const [query, setQuery] = useState('')
   const [sectionAnnouncement, setSectionAnnouncement] = useState('')
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const restoreFocusRef = useRef<SettingsSection | null>(null)
   const announcedHomeRef = useRef(false)
-  const goSection = (next: SettingsSection | null) => {
+  const goSection = (next: SettingsSection | null, instant = false) => {
     if (next === section) return
     if (next === null && section) restoreFocusRef.current = section
+    // 进详情、详情换详情算往后翻；回首页算往回翻。
+    setStageDir(next === null ? -1 : 1)
+    setStageInstant(instant)
     setSection(next)
     setStageSeq(value => value + 1)
   }
@@ -3079,7 +3115,7 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
 
   useEffect(() => {
     if (!jumpTo) return
-    goSection(jumpTo.section)
+    goSection(jumpTo.section, true)
     onJumpHandled?.()
   }, [jumpTo?.id])
 
@@ -3117,7 +3153,7 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     {
       id: 'appearance',
       title: '外观与主题',
-      summary: '主题与定时 · 色板（可自定义） · 材质与通透度 · 强调色 · 对比度 · 代码块 · 动画',
+      summary: '主题与定时 · 色板（可自定义） · 材质与通透度 · 强调色 · 对比度 · 代码块 · 动画与换页效果',
       icon: ThemeIcon,
     },
     {
@@ -3346,7 +3382,7 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
       <footer className="settings-footer">
         <div className="settings-footer-brand">
           <BrandMark size={20} />
-          <span>天枢 v{getRuntimeVersion() || APP_VERSION}</span>
+          <span>栖坞 v{getRuntimeVersion() || APP_VERSION}</span>
         </div>
         <div className="settings-footer-links">
           <button type="button" onClick={() => goSection('about')}>关于</button>
@@ -3362,11 +3398,15 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
   return (
     <div className="shot-stage settings-stage">
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{sectionAnnouncement}</div>
-      <div className="shot-page">
-        <div className="shot-body settings-enter" key={stageSeq}>
-          {section === null ? renderHome() : renderDetail(section)}
-        </div>
-      </div>
+      <LayeredStage
+        layerKey={`${section ?? 'home'}#${stageSeq}`}
+        dir={stageDir}
+        instant={stageInstant}
+        mode={settings.pageTransition}
+        enterClass="settings-enter"
+      >
+        {section === null ? renderHome() : renderDetail(section)}
+      </LayeredStage>
     </div>
   )
 }

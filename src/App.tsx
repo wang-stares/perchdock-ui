@@ -8,7 +8,7 @@ import { Onboarding } from './components/Onboarding'
 import { UpdateBanner } from './components/UpdatePanel'
 import { hasSeenOnboarding, markOnboardingSeen } from './onboarding'
 import { LIFT, useSurfaces } from './motion/surface'
-import { motionOn, setMotionEnabled } from './motion/toggle'
+import { motionOn, setMotionEnabled, transitionMode } from './motion/toggle'
 import { PageStage, usePageSwap } from './motion/page'
 import { LibraryPage } from './pages/LibraryPage'
 import { ModelsPage } from './pages/ModelsPage'
@@ -19,15 +19,15 @@ import { pageKeys, type AgentProfileId, type AppSettings, type DownloadJob, type
 import { tintSolids } from './theme/tint'
 import { onAccent } from './theme/accent'
 
-const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', tint: 'neutral', tintSeed: '#6f8fb3', tintStrength: 42, material: 'acrylic', materialDepth: 'standard', cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#3482ff', accentDark: '#277af7', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
+const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', tint: 'neutral', tintSeed: '#6f8fb3', tintStrength: 42, material: 'acrylic', materialDepth: 'standard', cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#3482ff', accentDark: '#277af7', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
 
 function loadSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem('stardock.ui')
+    const raw = localStorage.getItem('perchdock.ui')
     if (!raw) return defaultSettings
     const saved = JSON.parse(raw) as Partial<AppSettings> | null
     // 旧版本在这里存过 motion: 'oneshot' | 'ios'，统一归一成布尔
-    return { ...defaultSettings, ...saved, motion: motionOn(saved?.motion) } as AppSettings
+    return { ...defaultSettings, ...saved, motion: motionOn(saved?.motion), pageTransition: transitionMode(saved?.pageTransition) } as AppSettings
   } catch { return defaultSettings }
 }
 
@@ -50,7 +50,7 @@ function resolveStartupPage(preference: AppSettings['startupPage']): PageKey {
   if (preference === 'chat') return 'chat'
   if (preference === 'last') {
     try {
-      const last = localStorage.getItem('stardock.lastPage')
+      const last = localStorage.getItem('perchdock.lastPage')
       if (isPageKey(last)) return last
     } catch { /* 隐私模式忽略 */ }
   }
@@ -84,10 +84,10 @@ function effectiveTheme(theme: AppSettings['theme'], lightAt: string, darkAt: st
 export function App() {
   // 左侧工作台折叠：只有展开/折叠两档，**不做拖拽调宽**（用户明确要求）。
   const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
-    try { return localStorage.getItem('stardock.railCollapsed') === '1' } catch { return false }
+    try { return localStorage.getItem('perchdock.railCollapsed') === '1' } catch { return false }
   })
   useEffect(() => {
-    try { localStorage.setItem('stardock.railCollapsed', railCollapsed ? '1' : '0') } catch { /* 存不进去就算了 */ }
+    try { localStorage.setItem('perchdock.railCollapsed', railCollapsed ? '1' : '0') } catch { /* 存不进去就算了 */ }
   }, [railCollapsed])
 
   // 首屏落点：?page= 调试链接优先，其次按本地的启动页设置预判；内核的设置回来后可能再落一次（走 jump，不演）。
@@ -97,7 +97,7 @@ export function App() {
     return resolveStartupPage(loadSettings().startupPage)
   })
   // 主舞台：一次只挂一页；换页只给新页的内容播一次短促入场，不搬动卡片本身。
-  const { page, seq, go, jump, target } = usePageSwap(bootPage, mainOrder)
+  const { page, seq, dir, instant, go, jump, target } = usePageSwap(bootPage, mainOrder)
   const [settings, setSettings] = useState<AppSettings>(loadSettings)
   const [pageAnnouncement, setPageAnnouncement] = useState('')
   // 主题结算：system 跟系统偏好，scheduled 按本地时间；界面与原生标题栏都读这一个值。
@@ -105,13 +105,13 @@ export function App() {
     effectiveTheme(settings.theme, settings.themeLightAt, settings.themeDarkAt))
   // 内核回来的设置一律归一后再进状态：旧版 sidecar 可能还回 motion: 'oneshot' 这种字符串。
   const adoptSettings = useCallback((next: AppSettings) =>
-    setSettings(prev => ({ ...defaultSettings, ...prev, ...next, motion: motionOn(next.motion) })), [])
+    setSettings(prev => ({ ...defaultSettings, ...prev, ...next, motion: motionOn(next.motion), pageTransition: transitionMode(next.pageTransition) })), [])
   // 当前 agent 形态放在 App：左上角切它，会话页与对话都跟着换（3.x 把它藏在会话页的输入框旁）。
   const [agent, setAgentState] = useState<AgentProfileId>(() => {
     if (settings.defaultAgentMode === 'office' || settings.defaultAgentMode === 'code') {
       return settings.defaultAgentMode
     }
-    try { return localStorage.getItem('stardock.agent') === 'office' ? 'office' : 'code' } catch { return 'code' }
+    try { return localStorage.getItem('perchdock.agent') === 'office' ? 'office' : 'code' } catch { return 'code' }
   })
   const [hardware, setHardware] = useState<HardwareProfile | null>(null)
   const [jobs, setJobs] = useState<DownloadJob[]>([])
@@ -160,7 +160,7 @@ export function App() {
   const goPage = useCallback((next: PageKey) => {
     if (next === target()) return
     go(next)
-    try { localStorage.setItem('stardock.lastPage', next) } catch { /* 隐私模式忽略 */ }
+    try { localStorage.setItem('perchdock.lastPage', next) } catch { /* 隐私模式忽略 */ }
   }, [target, go])
 
   const openLibrary = useCallback(() => goPage('library'), [goPage])
@@ -170,7 +170,7 @@ export function App() {
     if (next === agent) return
     agentUserSelected.current = true
     setAgentState(next)
-    try { localStorage.setItem('stardock.agent', next) } catch { /* 隐私模式忽略 */ }
+    try { localStorage.setItem('perchdock.agent', next) } catch { /* 隐私模式忽略 */ }
     toast(next === 'office' ? '已切到办公 agent：只读写工作区，不执行命令' : '已切到编程 agent：可按白名单执行命令，每次都要你点头')
   }
 
@@ -209,7 +209,7 @@ export function App() {
           api.settings().catch(() => null),
         ])
         if (!alive) return
-        if (saved) setSettings(prev => ({ ...prev, ...saved, motion: motionOn(saved.motion) }))
+        if (saved) setSettings(prev => ({ ...prev, ...saved, motion: motionOn(saved.motion), pageTransition: transitionMode(saved.pageTransition) }))
         setHardware(hw)
         jobsSignature.current = JSON.stringify(list)
         setJobs(list)
@@ -384,7 +384,7 @@ export function App() {
   useEffect(() => {
     if (!ready) return
     const timer = window.setTimeout(() => {
-      try { localStorage.setItem('stardock.ui', JSON.stringify(settings)) } catch { /* ignore */ }
+      try { localStorage.setItem('perchdock.ui', JSON.stringify(settings)) } catch { /* ignore */ }
       void api.saveSettings(settings).catch(() => { /* offline is fine */ })
     }, 500)
     return () => window.clearTimeout(timer)
@@ -398,11 +398,11 @@ export function App() {
       void api.checkUpdate().then(check => {
         if (!alive || !check.available || !check.latestVersion) return
         let skipped = ''
-        try { skipped = localStorage.getItem('stardock.update.skipped') ?? '' } catch { /* 隐私模式忽略 */ }
+        try { skipped = localStorage.getItem('perchdock.update.skipped') ?? '' } catch { /* 隐私模式忽略 */ }
         if (skipped === check.latestVersion && !check.forced) return
         // 主动延后提醒：到点之前不再弹同一条横幅。
         try {
-          const snooze = JSON.parse(localStorage.getItem('stardock.update.snooze') ?? '{}')
+          const snooze = JSON.parse(localStorage.getItem('perchdock.update.snooze') ?? '{}')
           if (!check.forced && snooze.version === check.latestVersion && Number(snooze.until) > Date.now()) return
         } catch { /* 隐私模式忽略 */ }
         setUpdateCheck(check)
@@ -429,9 +429,9 @@ export function App() {
     void api.updateResult().then(result => {
       if (!alive || !result?.ok) return
       let seen = ''
-      try { seen = localStorage.getItem('stardock.update.toasted') ?? '' } catch { /* 隐私模式忽略 */ }
+      try { seen = localStorage.getItem('perchdock.update.toasted') ?? '' } catch { /* 隐私模式忽略 */ }
       if (seen === result.at) return
-      try { localStorage.setItem('stardock.update.toasted', result.at) } catch { /* 忽略 */ }
+      try { localStorage.setItem('perchdock.update.toasted', result.at) } catch { /* 忽略 */ }
       toast(`已升级到 v${result.version}`)
     }).catch(() => { /* 读不到结果就不提示 */ })
     return () => { alive = false }
@@ -443,11 +443,11 @@ export function App() {
     if (!settings.autoCheckUpdate || !settings.autoDownloadUpdate) return
     const version = updateCheck.latestVersion ?? ''
     let failed: { version?: string; at?: number } = {}
-    try { failed = JSON.parse(localStorage.getItem('stardock.update.failed') ?? '{}') } catch { /* 隐私模式忽略 */ }
+    try { failed = JSON.parse(localStorage.getItem('perchdock.update.failed') ?? '{}') } catch { /* 隐私模式忽略 */ }
     // 同一版本失败过就退避 24 小时：避免每次开窗都重试几十兆下载；手动点下载不受影响。
     if (!updateCheck.forced && failed.version === version && typeof failed.at === 'number' && Date.now() - failed.at < 24 * 3600_000) return
     const markFailed = () => {
-      try { localStorage.setItem('stardock.update.failed', JSON.stringify({ version, at: Date.now() })) } catch { /* 忽略 */ }
+      try { localStorage.setItem('perchdock.update.failed', JSON.stringify({ version, at: Date.now() })) } catch { /* 忽略 */ }
     }
     let alive = true
     void api.updateDownload().then(state => {
@@ -477,13 +477,13 @@ export function App() {
 
   const snoozeUpdate = useCallback((check: UpdateCheck, hours: number) => {
     try {
-      localStorage.setItem('stardock.update.snooze', JSON.stringify({ version: check.latestVersion, until: Date.now() + hours * 3600_000 }))
+      localStorage.setItem('perchdock.update.snooze', JSON.stringify({ version: check.latestVersion, until: Date.now() + hours * 3600_000 }))
     } catch { /* 隐私模式忽略 */ }
     setUpdateCheck(null)
   }, [])
 
   const dismissUpdate = useCallback((check: UpdateCheck) => {
-    try { localStorage.setItem('stardock.update.skipped', check.latestVersion) } catch { /* 隐私模式忽略 */ }
+    try { localStorage.setItem('perchdock.update.skipped', check.latestVersion) } catch { /* 隐私模式忽略 */ }
     setUpdateCheck(null)
   }, [])
 
@@ -550,7 +550,7 @@ export function App() {
           <Rail page={page} onNavigate={goPage} runningDownloads={running} backend={backend} onTour={replayTour}
             collapsed={railCollapsed} onToggle={() => setRailCollapsed(v => !v)} />
           <main className="main shot-stage" id="main-content" tabIndex={-1}>
-            <PageStage page={page} seq={seq}>
+            <PageStage page={page} seq={seq} dir={dir} instant={instant} mode={settings.pageTransition}>
               {renderPage(page)}
             </PageStage>
           </main>

@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="src/assets/brand-mark.png" width="96" alt="天枢" />
+  <img src="src/assets/brand-mark.png" width="96" alt="栖坞" />
 </p>
 
-<h1 align="center">天枢 / ModelDock</h1>
+<h1 align="center">栖坞 / PerchDock</h1>
 
 <p align="center">
-  <strong>ModelDock UI</strong> · 前端源码开源 · Windows 完整应用可下载<br />
+  <strong>PerchDock UI</strong> · 前端源码开源 · Windows 完整应用可下载<br />
   React 19 + TypeScript + Vite 的 Windows 桌面端界面
 </p>
 
@@ -14,30 +14,32 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wang-stares/modeldock-ui/releases/latest"><strong>下载 Windows 完整应用 →</strong></a>
+  <a href="https://github.com/wang-stares/perchdock-ui/releases/latest"><strong>下载 Windows 完整应用 →</strong></a>
 </p>
 
 <p align="center">
-  <img src="docs/cover.png" alt="天枢 1.x" width="880" />
+  <img src="docs/cover.png" alt="栖坞 1.x" width="880" />
 </p>
 
 ## 下载
 
-Windows 安装包与免安装压缩包见 **[Releases](https://github.com/wang-stares/modeldock-ui/releases/latest)**。
+Windows 安装包与免安装压缩包见 **[Releases](https://github.com/wang-stares/perchdock-ui/releases/latest)**。
 
-- `Tianshu-Setup-4.4.0-x64.exe`：安装版
-- `Tianshu-4.4.0-win64.zip`：免安装版，解压后双击 `Tianshu.exe`
+- `PerchDock-Setup-<版本>-x64.exe`：安装版
+- `PerchDock-<版本>-win64.zip`：免安装版，解压后双击 `PerchDock.exe`
 - 增量包：客户端按链条自动选择；没有可用增量时回退完整包
 - `SHA256SUMS.txt`：下载校验
 - `SHA256SUMS.txt.sig`：校验文件的签名，客户端用它确认更新包没被替换
 
+> 正式版最新为 `4.6.0`；`4.7.0-beta.19` 等测试版是预发布，不接管 latest，需要在设置里打开「接收测试版更新」才会检测到。4.7.0-beta.15 起安装包与主程序改名为 `PerchDock-*`（此前是 `Tianshu-*`），旧版本可以正常升级。
+
 Releases 中的二进制是完整应用构建产物，**不包含源码**；后端、推理、下载、Agent 工具、安装器与发布流水线源码仍不公开。
 
-> 历史版本：1.0.0 → 4.7.0-beta.10 共 179 个版本已镜像到 Releases，其中 54 个带测试版后缀。1.0.0 / 1.0.1 是规则里程碑，只有版本记录，不含应用安装包；从 1.1.0 起提供 Windows 应用包。
+> 历史版本：1.0.0 → 4.7.0-beta.19 共 191 个版本已镜像到 Releases，其中 66 个带测试版后缀。1.0.0 / 1.0.1 是规则里程碑，只有版本记录，不含应用安装包；从 1.1.0 起提供 Windows 应用包。
 
 > 历史版本的免安装 zip 已移除调试符号（`.pdb`）；下载校验以 Release 内的 `SHA256SUMS.txt` 为准。
 
-> 视频回顾的是 1.x 的演进；这里下载的是当前完整版 4.4.0。
+> 视频回顾的是 1.x 的演进；这里下载的是当前完整版 4.6.0。
 
 > 3.23.0 起更新分正式版和测试版两条通道：默认只检测正式版；在设置里打开「接收测试版更新」才会检测到测试版，关掉后如果正式版比当前的低，会问一次是否换回。
 >
@@ -47,7 +49,7 @@ Releases 中的二进制是完整应用构建产物，**不包含源码**；后�
 
 ## 这是什么
 
-这是「天枢 / 星坞 StarDock」桌面应用的**前端界面**仓库，也是当前 Windows 完整应用的公开下载入口。
+这是「栖坞 / 星坞 StarDock」桌面应用的**前端界面**仓库，也是当前 Windows 完整应用的公开下载入口。
 
 本仓库的源码只包含界面层：页面、组件、样式、前端状态与本地交互。以下内容**不在本仓库**，也不提供源码：
 
@@ -96,4 +98,4 @@ src/
 
 Releases 中的完整应用二进制、后端与安装器源码不因本仓库的 MIT 许可而开源，相关权利保留。
 
-「天枢」「星坞 StarDock」「ModelDock」名称、图标与品牌视觉不在 MIT 许可范围内；如需再分发产品或使用品牌标识，请先获得授权。
+「栖坞」「星坞 StarDock」「PerchDock」名称、图标与品牌视觉不在 MIT 许可范围内；如需再分发产品或使用品牌标识，请先获得授权。

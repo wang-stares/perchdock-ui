@@ -25,7 +25,7 @@ export function TitleBar({ page, agent, onAgent }: {
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand-mark" aria-hidden><BrandMark size={28} /></div>
-      <div className="brand-name">天枢</div>
+      <div className="brand-name">栖坞</div>
       {/* 切形态放在左上角：它换的是「谁来干活」，不是「这一句要不要动手」。 */}
       <div className="seg titlebar-agents" role="tablist" aria-label="切换 agent 形态">
         {agents.map(item => (

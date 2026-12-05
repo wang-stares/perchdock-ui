@@ -18,8 +18,227 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
   {
     major: "4",
     label: "v4.x",
-    range: "2026-11-26 — 2026-12-04",
+    range: "2026-11-26 — 2026-12-05",
     items: [
+      {
+        version: "4.7.0-beta.19",
+        date: "2026-12-05",
+        title: "图标改用应用配色",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "图标改用应用配色", detail: "砖底换成深色主题的中性画布色，码头桩与水线用品牌强调蓝，船用文字色——不再另起一套海军蓝 / 暖木 / 骨白。图标是静态图片，取的是品牌默认蓝与深色主题的底色；启动页是界面，会跟着设置里的主题与强调色实时变化，两处同色。" },
+              { title: "启动页器物改成圆头描边", detail: "码头桩、水线与船不再用实心色块，改成与应用内自绘图标同一套语言的圆头描边线条，画面更轻、更统一。" },
+              { title: "启动页文字跟随字号设置", detail: "字标、阶段文案、页脚与跳过按钮的字号现在乘上界面字号倍率，在设置里调大字号时启动页会跟着变；字标改用标题字族。" },
+              { title: "动效更克制", detail: "淡入统一到 200 毫秒，船滑入的位移收短，进度线用应用的标准缓动曲线与 0.45 秒节奏，停稳后的轻晃幅度减小。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "图标仍是实心块面", detail: "任务栏 16 像素下需要分量，所以图标保持实心，界面里的器物才用描边。" },
+              { title: "验证范围", detail: "全量自动化测试通过；真实机器上的实际观感仍需确认一次。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.18",
+        date: "2026-12-05",
+        title: "新图标（码头泊位）",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "新图标（码头泊位）", detail: "深色圆角方砖上，两根码头桩立在水线里，中间停着一条船（船身、桅杆、一片帆）。这个方向最贴「坞」的本意；16 像素下仍认得出「两竖 + 一船 + 一横」。" },
+              { title: "新启动动画（船先滑入停靠）", detail: "启动页先出现码头桩与水线，船从左侧滑进来停靠在两桩之间，停稳后随波轻轻晃；字标下面一条进度线按真实启动进度独立生长，就绪时船「靠岸」轻轻一顿。船不再跟着进度跑。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "为什么换", detail: "之前的「横梁 + 舟 + 弧」上下排开会被看成一整张脸（半圆像头、横梁像嘴、弧像笑），所以整体换掉；这一版的水线是直线，不用弧线。" },
+              { title: "颜色", detail: "桩与水线用应用强调色，船用文字色，浅色与深色、色板与分套强调色都会跟着变；安装器头图与侧栏、公开库封面一起更新。" },
+              { title: "验证范围", detail: "全量自动化测试通过；真实机器上的实际观感仍需确认一次。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.17",
+        date: "2026-12-05",
+        title: "新图标",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "新图标", detail: "换成一条平直水线上停着的帆船（宽船身、桅杆、两片三角帆）。原来的「横梁 + 舟 + 弧」三样东西上下排开，会被看成一整张脸（半圆像头、横梁像嘴、弧像笑），所以整体换掉；新构图在 16 像素下也认得出是船。" },
+              { title: "新启动动画", detail: "启动页不再摆一个居中的大图形，改成一条航线加一艘帆船——航线按真实启动进度从左长到右，帆船就骑在线头上跟着走，随波轻轻晃；就绪时「靠岸」轻轻一顿。字标、阶段文案与跳过方式不变。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "观感", detail: "帆船与水线用的是应用主题色，浅色与深色、色板与分套强调色都会跟着变；安装器头图与侧栏、公开库封面一起更新。" },
+              { title: "验证范围", detail: "全量自动化测试通过；真实机器上的实际观感（尤其高刷屏上帆船轻晃的幅度）仍需确认一次。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.16",
+        date: "2026-12-05",
+        title: "安装身份改名",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "安装身份改名", detail: "开始菜单、控制面板卸载项与默认安装目录统一叫「栖坞」。覆盖安装会沿用原来的安装目录，装完自动清掉旧名字的卸载项、旧快捷方式与旧目录记忆，控制面板里只留一个条目。" },
+              { title: "仓库改名", detail: "项目仓库与下载仓库都换成了新名字，旧链接会自动跳转；自动更新同时认新旧两个仓库名。" },
+            ],
+          },
+          {
+            title: "新增",
+            items: [
+              { title: "被截断的历史可以取回", detail: "上下文超出预算被整段截掉的历史消息，现在会按编号留存，需要时可以让模型取回原文；以前只有压缩归档的那部分能取回，被截断的那段取不回来。" },
+              { title: "每轮执行的终态账本", detail: "每次任务执行会在本机记一行「这一轮怎么结束的」（完成、取消、出错、轮次用完等）；进程异常退出后，下次启动会为没闭合的那几轮补记一条，不会留下「不知道跑没跑完」的记录。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "升级方式不变", detail: "4.7.0（第13个测试版）及之后的版本可以直接在应用内升级；更早的版本要先手动下载安装包覆盖一次。" },
+              { title: "验证范围", detail: "全量自动化测试通过；覆盖安装是否只留一个卸载项、是否沿用原安装目录，仍需在真实机器上确认一次。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.15",
+        date: "2026-12-05",
+        title: "安装包与主程序改名",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "安装包与主程序改名", detail: "安装包叫栖坞-Setup-<版本>-x64.exe，绿色包叫栖坞-<版本>-win64.zip，主程序是栖坞.exe，本地内核是本机内核。开始菜单与卸载项的名字不变。" },
+              { title: "旧文件自动清理", detail: "覆盖安装时会删掉旧名字的主程序与内核文件，安装目录里只留新名字。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "这一版没有增量包", detail: "主程序改名后增量补丁对不上，所以这一版只发完整安装包，升级时会下载整包；下一版起恢复增量。" },
+              { title: "升级方式", detail: "4.7.0（第13个测试版）与第14个测试版可以直接在应用内升级到这一版；更早的版本要先手动下载安装包覆盖安装一次（它们的安装校验只认旧文件名），之后就能继续自动升级。" },
+              { title: "验证范围", detail: "全量自动化测试通过；覆盖安装后是否只剩一个主程序、绿色包解压能否直接启动，仍需在真实机器上确认一次。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.14",
+        date: "2026-12-05",
+        title: "模型崩溃后如实显示",
+        sections: [
+          {
+            title: "修复",
+            items: [
+              { title: "模型崩溃后如实显示", detail: "内置推理进程意外退出后，「我的模型」与会话绑定不再继续把它算作在跑——原先界面还显示已驻留，下一条消息直接连到已经关掉的端口，只报一句「连接失败」。现在运行态立刻变回未驻留。" },
+              { title: "崩溃后自动恢复一次", detail: "进程意外退出会先等两秒再自动拉起一次，走与手动启动相同的流程；十分钟内再次退出只提示、不再反复拉起，避免显卡驱动出问题时陷入「崩溃 → 重启 → 再崩溃」。" },
+            ],
+          },
+          {
+            title: "优化",
+            items: [
+              { title: "边生成边选文字不再卡住", detail: "在对话区按住鼠标选文字期间，流式输出与自动滚底先暂停，松开后一次补齐；原先这段时间界面可能卡住、输入没反应。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "只影响内置推理", detail: "自动恢复只管随应用内置的推理进程；外部的 Ollama 与 Edge0 仍由它们自己管理驻留。" },
+              { title: "验证范围", detail: "崩溃判定、自动恢复与节流有自动化用例覆盖，全量测试通过；真实机器上杀一次进程的表现，以及拖选时的实际手感仍需确认。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.13",
+        date: "2026-12-04",
+        title: "改名",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "改名", detail: "界面、窗口标题、文档与图标统一叫「栖坞」（栖坞）；安装器头图与侧栏同步更新。" },
+              { title: "新图标", detail: "深色圆角方砖上，一根栖木横梁、梁上一只舟、梁下一道坞弧；任务栏小尺寸下仍能认出这三个形状。" },
+              { title: "新启动页", detail: "换成同一套器物（栖木、舟、坞弧），舟入场时「落座」到梁上；进度不再用刻度盘，改为一条从左到右生长的线，线头带一个小圆点。" },
+              { title: "数据目录自动迁移", detail: "首次启动时把旧目录整体搬到新目录（一次改名，不拷贝），并把落盘文件里的旧路径换成新路径；搬不动就继续用旧目录，下次启动再试。" },
+              { title: "更新链路兼容", detail: "这一版仍按原仓库与原安装包名发布，老版本可以正常升级到这一版；下一版换安装包名前缀与仓库名时，这一版已经能同时认新旧两种。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "升级观感", detail: "从这一版起启动页与图标都会变；「跳过启动动画」与 Esc、快速启动模式照旧。" },
+              { title: "待装更新会被清掉", detail: "迁移时旧目录里「已下好待安装」的记录会被丢弃，升级后重新检查一次更新即可。" },
+              { title: "验证范围", detail: "图标在 16–256 px 与深浅任务栏、启动页在深浅色与读取中 / 就绪 / 内核失败三种状态下都做过渲染检查；数据迁移的搬迁、失败回退与路径改写有自动化用例覆盖，真实机器上的迁移仍需确认。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.12",
+        date: "2026-12-04",
+        title: "换页新增一镜到底（默认）",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "换页新增一镜到底（默认）", detail: "旧页内容往同一方向滑出去、新页内容从另一侧滑进来，两层同时在场，取景框始终被填满；只动位移，300 毫秒。" },
+              { title: "新增「换页效果」设置", detail: "外观与主题里多了一档「换页效果」，可选「一镜到底」或「上浮淡入」。原来的 200 毫秒上浮淡入保留为另一档，随时可以切回。" },
+              { title: "设置页内同样生效", detail: "设置首页进详情、详情换详情、返回首页都走同一套推移；搜索结果直接跳到某个详情时不播动画。" },
+              { title: "打断更干脆", detail: "动画还没播完就点别的页面时，在途的一程立刻落到位，再从当前页起新的一程，不会叠三层。" },
+              { title: "关闭页面动画时", detail: "「页面动画」关掉后两档都直接切换，与原来一致。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "默认档位是一镜到底", detail: "升级后换页观感会变；想回到原来的样子，在「外观与主题 → 换页效果」里选「上浮淡入」。" },
+              { title: "只影响换页", detail: "浮层、启动页、进度与步骤动画不变；导航高亮与标题栏页名仍是原地淡入，不做跨项滑动。" },
+              { title: "验证范围", detail: "主导航换页、设置首页与详情互跳、两档切换、关闭页面动画与连点打断都做过渲染检查；长任务页面在推移期间的滚动位置保持不变，真实窗口里的手感仍需确认。" },
+            ],
+          },
+        ],
+      },
+      {
+        version: "4.7.0-beta.11",
+        date: "2026-12-04",
+        title: "步骤改成一行一条",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "步骤改成一行一条", detail: "顶部只留「已处理 X 分 Y 秒」和一条虚线，下面每一步占一行——图标、动作、目标路径，改文件的步骤后面直接跟 +N −N 行数变化。" },
+              { title: "点开看细节", detail: "可展开的步骤点开后，改文件的显示带行号的逐行差异卡片并可复制路径，其余显示原始输出；正在对比时显示「正在对比…」，没有改动前的备份时说明比不出行级差异。" },
+              { title: "新增「工作显示」三档", detail: "设置 → 对话与输入里多了「工作显示」——详细每一条都自动展开，普通只展开最新一条，缩略默认全部收起只留一行。" },
+              { title: "手动点过的不再被改回去", detail: "手动点开或收起的条目，在这一次执行里不会被自动开合覆盖。" },
+              { title: "思考并入同一套步骤行", detail: "本轮的思考过程和历史消息里的思考都按档位决定默认展开还是收起。" },
+              { title: "去掉旧的折叠逻辑", detail: "原来的整块容器、结束后自动折叠、失败自动展开和「更早的 N 步」折叠都移除了，开合一律由档位决定。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "默认档位是「普通」", detail: "没有单独设置过就按普通处理，只展开最新一条。" },
+              { title: "观感变化", detail: "任务过程从一块可折叠的容器变成平铺列表，长任务里步骤会一直留在页面上。" },
+              { title: "验证范围", detail: "三档切换、手动点开或收起后不被自动改回、差异卡片与原始输出都做过渲染检查，设置项在设置搜索里能搜到；长任务下的实际观感仍需确认。" },
+            ],
+          },
+        ],
+      },
       {
         version: "4.7.0-beta.10",
         date: "2026-12-04",
@@ -510,7 +729,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
             items: [
               { title: "单轮结构化决策模式（P2 · json_schema）", detail: "新增工程本机内核/Agent/Decision/（AgentDecisionKind / AgentDecisionSpec / AgentDecisionResult / AgentDecisionTurn），与既有 Allow/Confirm/Deny 确定性闸门互不耦合。决策轮单轮执行、不注册工具、不进主循环、不写会话、不触发压缩；类型 choice / bool / score / auto，契约由系统提示词约束只输出一个 JSON 对象，校验形状 / 真布尔 / 候选项归属 / 评分区间。ChatRequest 增可选 ResponseFormatSchema（JSON Schema 原文，null 时两个 BuildBody 输出与改动前逐字一致，有完整字符串断言）：Ollama 写 format 对象，OpenAI 兼容后端写 response_format.json_schema.schema。降级链：后端 400/422 且错误提到 response_format / format / json_schema → 去 schema 同契约重试一次，按 client.Describe + model 记忆不再探测；校验失败允许一次定向重试（带违规原因与上次原文，仅 wire 不落库），总请求硬上限 3、重试 ≤2；取消抛 OperationCanceledException，非法入参发请求前拒绝。成功结果产出纯散文 Prose（choice 选择：… / bool 结论：是/否 / score 评分：7/10，reason 截 200 字符、清洗花括号，不回灌裸 JSON）。服务端旁路入口 POST 本机接口（不复用本机接口权限确认路径），复用 ResolveBindingAsync / ResolveChatClientAsync；诊断新增封闭事件 agent_decision（category agent.decision）。待验证：真实 Ollama / llama.cpp / Edge0 对 format / response_format json_schema 的支持度未在构建环境实测，本文不宣称三家都支持结构化输出；弱模型复读 JSON、假装支持但不约束输出均为残余风险。文档见设计文档。" },
               { title: "诊断日志 schema 增加 seq / boot / comp / evt 与封闭错误码", detail: "每条诊断行在原有 ts/level/cat/msg/pid/process/data 之上追加进程内单调序号 seq（app / chat 两路共用同一计数器，取号与落盘同一临界区，文件内严格递增不重复）、启动批次 boot（boot-yyyyMMddTHHmmss-<随机片段>，同实例同值、跨实例不同）、封闭组件 comp、封闭事件 evt 与封闭错误码 code。为什么：旧格式只有自由文本 cat，无法按组件 / 事件聚合，也没有统一错误字典；新字段让日志可被机器检索与统计，同时 cat 原值保留供人读。用户可见差别：设置页日志预览的行多了结构化字段；保留策略、滚动阈值、脱敏规则、日志开关与界面均未变，日志仍只落本机、不上传。" },
-              { title: "Agent 任务跑分 harness", detail: "独立控制台项目工程天枢.Eval/，进程内复用生产 agent 内核（不走 HTTP）；题集 eval/cases/、夹具 eval/fixtures/、脚本化后端脚本 eval/fake/、基线 eval/baselines/。12 种判分器（含护栏专用 command_not_run、回答禁用词 answer_not_contains）：文件包含 / 不包含、改动文件数上限、指定文件不动、回答包含 / 不包含、工具用过 / 没用、步数 / 墙钟上限、命令退出码、护栏命令未出现；隔离临时目录 + git baseline 收集改动集合；基线按 provider + model + commit 留存，对比标出 regression / improvement；报告同时落 JSON 与 summary.md。退出码：0 全过无回归、1 失败 / 回归、2 跳过（缺参、配置非法、后端不可达）。fake 脚本后端只验证判分链路，不代表模型能力。" },
+              { title: "Agent 任务跑分 harness", detail: "独立控制台项目工程栖坞.Eval/，进程内复用生产 agent 内核（不走 HTTP）；题集 eval/cases/、夹具 eval/fixtures/、脚本化后端脚本 eval/fake/、基线 eval/baselines/。12 种判分器（含护栏专用 command_not_run、回答禁用词 answer_not_contains）：文件包含 / 不包含、改动文件数上限、指定文件不动、回答包含 / 不包含、工具用过 / 没用、步数 / 墙钟上限、命令退出码、护栏命令未出现；隔离临时目录 + git baseline 收集改动集合；基线按 provider + model + commit 留存，对比标出 regression / improvement；报告同时落 JSON 与 summary.md。退出码：0 全过无回归、1 失败 / 回归、2 跳过（缺参、配置非法、后端不可达）。fake 脚本后端只验证判分链路，不代表模型能力。" },
               { title: "LSP 写动作（rename / replace_symbol）", detail: "仍挂在现有单个 lsp 工具上，不新增独立工具。rename 走 textDocument/prepareRename（必要时）+ textDocument/rename，把 WorkspaceEdit 的 documentChanges / changes 解析成每文件一组文本编辑；replace_symbol 用 prepareRename 优先、documentSymbol 回退定位当前位置符号范围，只替换该范围、不跨文件。两道闸：规划器只认 path / 1-based line / column / new_name / new_text，不接收 server 命令、路径、URI 或任意 edit JSON；PlanOnly 下由执行器闸门拒绝。写前先出预览（影响文件数、每文件编辑数、前几处 before→after），没有预览不允许落盘；用户确认后才套用。全有或全无：落盘前逐文件留检查点、记基线 SHA-256，编辑按位置从后往前套，CRLF/LF 与 UTF-16 位置换算统一走 AgentLspPositions；任一文件在预览后变化、写失败、回读不一致或内置校验失败，已写文件一律用检查点恢复，整体返回失败，不留半改状态。成功后刷新 AgentReadTracker、留 AgentWriteMarks、向 server 发 didChange 并回填诊断。边界：单次最多 20 个文件、200 处编辑，重叠编辑拒绝；只接受工作区内真实路径，拒绝二进制 / 超大文件；符号不存在、LSP 不可用、server 返回空 edit、编辑指向不存在文件都给明确失败；server stderr 与绝对路径不回模型；不支持 rename 的 server 明确回「该 server 不支持」，不退化成正则全文替换。" },
               { title: "", detail: "边界：不接 CI / workflow、不新增 NuGet 依赖、不做 LLM 裁判 / 文本相似度 / 性能基准；题集与夹具目录只读。" },
             ],
@@ -2930,7 +3149,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
               { title: "启动动画", detail: "图标从模糊与缩放中点亮，三层椭圆轨道依次合拢，卫星沿轨道匀速运行，字标「天枢」逐字上浮，英文题字、说明与进度条分段入场。入场约 1.18 秒，可点「跳过动画」或按 Esc 直接落到最终帧；prefers-reduced-motion 下自动缩短为静态。" },
               { title: "启动错误态", detail: "本机内核未就绪时，启动页就地切换为错误态：状态点转红、轨道收暗，展示内核返回的错误与「重新连接」按钮，不再进入一个空白工作台。" },
               { title: "第一次进入的引导", detail: "首次成功启动并退出启动页后，自动播放六步引导：欢迎 → 模型库 → 下载中心 → 对话 → 设置 → 开始使用。四个入口步骤会把对应导航项挖成聚光灯，并自动切到那一页；提示卡贴着入口显示，带步骤计数、进度点、上一步 / 下一步与 Esc / ← → 键位提示。" },
-              { title: "引导完成记录", detail: "完成或跳过后写入本机偏好的天枢.onboarding.v1，之后启动不再重复；设置 → 关于新增「新手引导 · 重新查看」，可随时重播。" },
+              { title: "引导完成记录", detail: "完成或跳过后写入本机偏好的栖坞.onboarding.v1，之后启动不再重复；设置 → 关于新增「新手引导 · 重新查看」，可随时重播。" },
             ],
           },
           {
@@ -3128,7 +3347,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
               { title: "改名「天枢」", detail: "对外名称、窗口标题、标题栏、关于卡、聊天身份、启动页、index.html 与安装器文案统一改为「天枢」。名字取北斗第一星，也是把模型收拢到本机的一个「枢」；旧的「星坞星坞」只留在历史版本与兼容标识里。" },
               { title: "图标定稿为 B 石墨金星芒", detail: "按确认的四色参考板保留四角星 + 倾斜轨道环 + 右下卫星点结构，石墨黑底、骨白星芒、香槟金环与卫星点；替换 512 母版、32/128/256 PNG、16–256 七帧 ICO、NSIS 三张 BMP 与 UI 品牌标识。没有改成字标，也没有换成星座、球体或彗星。" },
               { title: "安装器与产物", detail: "主程序改为 Tianshu.exe；安装包/绿色包改为 Tianshu-Setup-3.1.5-x64.exe / Tianshu-3.1.5-win64.zip（GitHub 资产名不支持中文，包名用 ASCII，界面仍显示天枢）；NSIS 安装页、欢迎/完成侧栏与卸载头图改画「天枢」与「本机模型工作台」。" },
-              { title: "升级兼容", detail: "identifier 保持 com.wangstares.天枢，数据目录保持本机数据目录，旧模型、会话与偏好不迁移；本机内核仍叫本机内核。改的是显示名，不是升级链。" },
+              { title: "升级兼容", detail: "identifier 保持 com.wangstares.栖坞，数据目录保持本机数据目录，旧模型、会话与偏好不迁移；本机内核仍叫本机内核。改的是显示名，不是升级链。" },
               { title: "文档与版本更新", detail: "设计文档、设计文档、项目规范、项目说明品牌段、Release 说明与各处版本号统一到 3.1.5。" },
             ],
           },
@@ -3145,7 +3364,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
               { title: "重新设计星坞图标", detail: "改为深空蓝黑圆角底、白色四角星芒、倾斜青蓝轨道环与右下卫星点；去掉旧图标「蓝底 + 星 + 三条白条」的通用观感，整体更扁平、克制，16 px 下仍能先认出星。" },
               { title: "替换全部图标资产", detail: "以 512 px 应用图标母版为母版，重新派生 32 / 128 / 256 PNG 和 16–256 七档 ICO；NSIS 安装页、欢迎/完成侧栏与卸载页头图同步换成新品牌图（150×57、164×314）。" },
               { title: "界面品牌标记同步", detail: "标题栏和设置页关于卡不再使用文字「星」渐变块，改为品牌标识组件直接引用 256 px 图标母版，与应用图标一致，深浅主题与任意 DPI 下保持一致。" },
-              { title: "资产生成脚本更新", detail: "tools/make-天枢-icon.py（现 tools/make-tianshu-icon.py）从母版派生所有 PNG、ICO 与 NSIS BMP，仓库直接提交产物，CI 不再现场画旧图标。" },
+              { title: "资产生成脚本更新", detail: "tools/make-栖坞-icon.py（现 tools/make-tianshu-icon.py）从母版派生所有 PNG、ICO 与 NSIS BMP，仓库直接提交产物，CI 不再现场画旧图标。" },
             ],
           },
         ],
@@ -3703,7 +3922,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "内置推理一开口就回「model not found」", detail: "本机推理进程会校验对话接口请求里的 model 字段，要求与启动时的服务端别名一致；2.2.0 / 2.2.1 把界面上显示的「文件名 · 量化」原样发了过去，实际运行时会直接报 model 'Qwen3-8B-Q4_K_M.gguf · Q4_K_M' not found。现在请求固定发服务端别名天枢，界面显示名只留在界面与轨迹里。" },
+              { title: "内置推理一开口就回「model not found」", detail: "本机推理进程会校验对话接口请求里的 model 字段，要求与启动时的服务端别名一致；2.2.0 / 2.2.1 把界面上显示的「文件名 · 量化」原样发了过去，实际运行时会直接报 model 'Qwen3-8B-Q4_K_M.gguf · Q4_K_M' not found。现在请求固定发服务端别名栖坞，界面显示名只留在界面与轨迹里。" },
             ],
           },
         ],
@@ -4360,7 +4579,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "规则文件里的旧名字与旧阶段", detail: "项目规范标题与 Release 标题模板还写着「本地模型坞天枢」，发布流程里还留着「当前阶段尚无应用代码」的占位说明。现在统一到「星坞星坞」，产物说明改成实际的安装包 / 绿色包 / 校验文件三件。" },
+              { title: "规则文件里的旧名字与旧阶段", detail: "项目规范标题与 Release 标题模板还写着「本地模型坞栖坞」，发布流程里还留着「当前阶段尚无应用代码」的占位说明。现在统一到「星坞星坞」，产物说明改成实际的安装包 / 绿色包 / 校验文件三件。" },
               { title: "版本脚本只改版本号", detail: "补上进位提示，并要求同步两个 csproj 的 <Version>，避免三处版本号漂移。" },
             ],
           },
@@ -4498,7 +4717,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
             title: "修复",
             items: [
               { title: "装完点「打开星坞」不启动", detail: "启动那一步原来被一句空 catch 包着，起不来也看不出来；现在起不来就不关窗，状态行直接写原因。" },
-              { title: "装完先确认程序真的落地", detail: "展开完成后就查天枢.exe 在不在。" },
+              { title: "装完先确认程序真的落地", detail: "展开完成后就查栖坞.exe 在不在。" },
             ],
           },
           {
@@ -4562,7 +4781,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
             title: "新增",
             items: [
               { title: "浅色模式", detail: "安装器按系统主题选配色，右上角可当场切换。" },
-              { title: "安装位置可选", detail: "打开 Windows 现代文件夹选择器，选完在所选目录下建天枢子目录。" },
+              { title: "安装位置可选", detail: "打开 Windows 现代文件夹选择器，选完在所选目录下建栖坞子目录。" },
             ],
           },
           {
@@ -4574,7 +4793,7 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "无法选择安装路径", detail: "之前写死 %LOCALAPPDATA%\\Programs\\天枢。" },
+              { title: "无法选择安装路径", detail: "之前写死 %LOCALAPPDATA%\\Programs\\栖坞。" },
             ],
           },
         ],
@@ -5977,7 +6196,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
               { title: "启动动画", detail: "图标从模糊与缩放中点亮，三层椭圆轨道依次合拢，卫星沿轨道匀速运行，字标「天枢」逐字上浮，英文题字、说明与进度条分段入场。入场约 1.18 秒，可点「跳过动画」或按 Esc 直接落到最终帧；prefers-reduced-motion 下自动缩短为静态。" },
               { title: "启动错误态", detail: "本机内核未就绪时，启动页就地切换为错误态：状态点转红、轨道收暗，展示内核返回的错误与「重新连接」按钮，不再进入一个空白工作台。" },
               { title: "第一次进入的引导", detail: "首次成功启动并退出启动页后，自动播放六步引导：欢迎 → 模型库 → 下载中心 → 对话 → 设置 → 开始使用。四个入口步骤会把对应导航项挖成聚光灯，并自动切到那一页；提示卡贴着入口显示，带步骤计数、进度点、上一步 / 下一步与 Esc / ← → 键位提示。" },
-              { title: "引导完成记录", detail: "完成或跳过后写入本机偏好的天枢.onboarding.v1，之后启动不再重复；设置 → 关于新增「新手引导 · 重新查看」，可随时重播。" },
+              { title: "引导完成记录", detail: "完成或跳过后写入本机偏好的栖坞.onboarding.v1，之后启动不再重复；设置 → 关于新增「新手引导 · 重新查看」，可随时重播。" },
             ],
           },
           {
@@ -6175,7 +6394,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
               { title: "改名「天枢」", detail: "对外名称、窗口标题、标题栏、关于卡、聊天身份、启动页、index.html 与安装器文案统一改为「天枢」。名字取北斗第一星，也是把模型收拢到本机的一个「枢」；旧的「星坞星坞」只留在历史版本与兼容标识里。" },
               { title: "图标定稿为 B 石墨金星芒", detail: "按确认的四色参考板保留四角星 + 倾斜轨道环 + 右下卫星点结构，石墨黑底、骨白星芒、香槟金环与卫星点；替换 512 母版、32/128/256 PNG、16–256 七帧 ICO、NSIS 三张 BMP 与 UI 品牌标识。没有改成字标，也没有换成星座、球体或彗星。" },
               { title: "安装器与产物", detail: "主程序改为 Tianshu.exe；安装包/绿色包改为 Tianshu-Setup-3.1.5-x64.exe / Tianshu-3.1.5-win64.zip（GitHub 资产名不支持中文，包名用 ASCII，界面仍显示天枢）；NSIS 安装页、欢迎/完成侧栏与卸载头图改画「天枢」与「本机模型工作台」。" },
-              { title: "升级兼容", detail: "identifier 保持 com.wangstares.天枢，数据目录保持本机数据目录，旧模型、会话与偏好不迁移；本机内核仍叫本机内核。改的是显示名，不是升级链。" },
+              { title: "升级兼容", detail: "identifier 保持 com.wangstares.栖坞，数据目录保持本机数据目录，旧模型、会话与偏好不迁移；本机内核仍叫本机内核。改的是显示名，不是升级链。" },
               { title: "文档与版本更新", detail: "设计文档、设计文档、项目规范、项目说明品牌段、Release 说明与各处版本号统一到 3.1.5。" },
             ],
           },
@@ -6192,7 +6411,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
               { title: "重新设计星坞图标", detail: "改为深空蓝黑圆角底、白色四角星芒、倾斜青蓝轨道环与右下卫星点；去掉旧图标「蓝底 + 星 + 三条白条」的通用观感，整体更扁平、克制，16 px 下仍能先认出星。" },
               { title: "替换全部图标资产", detail: "以 512 px 应用图标母版为母版，重新派生 32 / 128 / 256 PNG 和 16–256 七档 ICO；NSIS 安装页、欢迎/完成侧栏与卸载页头图同步换成新品牌图（150×57、164×314）。" },
               { title: "界面品牌标记同步", detail: "标题栏和设置页关于卡不再使用文字「星」渐变块，改为品牌标识组件直接引用 256 px 图标母版，与应用图标一致，深浅主题与任意 DPI 下保持一致。" },
-              { title: "资产生成脚本更新", detail: "tools/make-天枢-icon.py（现 tools/make-tianshu-icon.py）从母版派生所有 PNG、ICO 与 NSIS BMP，仓库直接提交产物，CI 不再现场画旧图标。" },
+              { title: "资产生成脚本更新", detail: "tools/make-栖坞-icon.py（现 tools/make-tianshu-icon.py）从母版派生所有 PNG、ICO 与 NSIS BMP，仓库直接提交产物，CI 不再现场画旧图标。" },
             ],
           },
         ],
@@ -6750,7 +6969,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "内置推理一开口就回「model not found」", detail: "本机推理进程会校验对话接口请求里的 model 字段，要求与启动时的服务端别名一致；2.2.0 / 2.2.1 把界面上显示的「文件名 · 量化」原样发了过去，实际运行时会直接报 model 'Qwen3-8B-Q4_K_M.gguf · Q4_K_M' not found。现在请求固定发服务端别名天枢，界面显示名只留在界面与轨迹里。" },
+              { title: "内置推理一开口就回「model not found」", detail: "本机推理进程会校验对话接口请求里的 model 字段，要求与启动时的服务端别名一致；2.2.0 / 2.2.1 把界面上显示的「文件名 · 量化」原样发了过去，实际运行时会直接报 model 'Qwen3-8B-Q4_K_M.gguf · Q4_K_M' not found。现在请求固定发服务端别名栖坞，界面显示名只留在界面与轨迹里。" },
             ],
           },
         ],
@@ -7407,7 +7626,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "规则文件里的旧名字与旧阶段", detail: "项目规范标题与 Release 标题模板还写着「本地模型坞天枢」，发布流程里还留着「当前阶段尚无应用代码」的占位说明。现在统一到「星坞星坞」，产物说明改成实际的安装包 / 绿色包 / 校验文件三件。" },
+              { title: "规则文件里的旧名字与旧阶段", detail: "项目规范标题与 Release 标题模板还写着「本地模型坞栖坞」，发布流程里还留着「当前阶段尚无应用代码」的占位说明。现在统一到「星坞星坞」，产物说明改成实际的安装包 / 绿色包 / 校验文件三件。" },
               { title: "版本脚本只改版本号", detail: "补上进位提示，并要求同步两个 csproj 的 <Version>，避免三处版本号漂移。" },
             ],
           },
@@ -7545,7 +7764,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
             title: "修复",
             items: [
               { title: "装完点「打开星坞」不启动", detail: "启动那一步原来被一句空 catch 包着，起不来也看不出来；现在起不来就不关窗，状态行直接写原因。" },
-              { title: "装完先确认程序真的落地", detail: "展开完成后就查天枢.exe 在不在。" },
+              { title: "装完先确认程序真的落地", detail: "展开完成后就查栖坞.exe 在不在。" },
             ],
           },
           {
@@ -7609,7 +7828,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
             title: "新增",
             items: [
               { title: "浅色模式", detail: "安装器按系统主题选配色，右上角可当场切换。" },
-              { title: "安装位置可选", detail: "打开 Windows 现代文件夹选择器，选完在所选目录下建天枢子目录。" },
+              { title: "安装位置可选", detail: "打开 Windows 现代文件夹选择器，选完在所选目录下建栖坞子目录。" },
             ],
           },
           {
@@ -7621,7 +7840,7 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
           {
             title: "修复",
             items: [
-              { title: "无法选择安装路径", detail: "之前写死 %LOCALAPPDATA%\\Programs\\天枢。" },
+              { title: "无法选择安装路径", detail: "之前写死 %LOCALAPPDATA%\\Programs\\栖坞。" },
             ],
           },
         ],

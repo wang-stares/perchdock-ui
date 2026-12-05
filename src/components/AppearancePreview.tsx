@@ -78,7 +78,7 @@ export function AppearancePreview({ settings }: { settings: AppSettings }) {
 
       <div className="appearance-preview-window">
         <div className="appearance-preview-titlebar">
-          <span className="appearance-preview-brand"><i />天枢</span>
+          <span className="appearance-preview-brand"><i />栖坞</span>
           <span className="appearance-preview-controls">—　□　×</span>
         </div>
 

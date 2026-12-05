@@ -129,7 +129,7 @@ export function LogIcon(props: IconProps) {
   )
 }
 
-/** 关于与许可：天枢四芒星标，与标题栏品牌标同源。 */
+/** 关于与许可：栖坞四芒星标，与标题栏品牌标同源。 */
 export function AboutIcon(props: IconProps) {
   return (
     <Svg {...props}>

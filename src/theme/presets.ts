@@ -118,7 +118,7 @@ export function parseAppearance(text: string): ParseResult {
   }
   if (!raw || typeof raw !== 'object') return { ok: false, error: '文件内容不是一份外观配置' }
   const envelope = raw as Partial<AppearanceExport>
-  if (envelope.format !== appearanceExportFormat) return { ok: false, error: '不是天枢导出的外观文件' }
+  if (envelope.format !== appearanceExportFormat) return { ok: false, error: '不是栖坞导出的外观文件' }
   if (envelope.version !== appearanceExportVersion) {
     return { ok: false, error: `不支持的外观文件版本：${String(envelope.version)}` }
   }

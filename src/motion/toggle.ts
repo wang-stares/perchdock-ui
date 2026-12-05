@@ -20,3 +20,6 @@ export function subscribeMotion(listener: () => void): () => void {
 
 /** 旧版设置里存的是 `oneshot` / `ios` 两档：都算开；只有明确的关才是关。 */
 export function motionOn(value: unknown): boolean { return value !== false && value !== 'off' }
+
+/** 换页效果只有两档：只认 `fade`，其余（含旧版没写过的值）都回默认的一镜到底。 */
+export function transitionMode(value: unknown): 'oneshot' | 'fade' { return value === 'fade' ? 'fade' : 'oneshot' }
