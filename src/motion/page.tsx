@@ -2,10 +2,11 @@
  * 换页：只换内容，不搬舞台。
  *
  * `fade` 档：旧页当场卸载，新页的内容做一次很短的上浮 + 淡入（见 global.css 的 `.page-enter`）。
- * `oneshot` 档：旧页留在原位滑出去、新页从同一方向滑进来，两层同框、共用一条 WAAPI 时钟
- * （见 `sweep.ts`）。取景框、卡片底板、侧栏与标题栏一律不动。
+ * `oneshot` 档：把取景框里的图层当成一条首尾相接的带子，镜头往目标页那一格推过去——旧页滑出、
+ * 新页从同一方向滑入，所有图层共用一条 WAAPI 时钟（见 `sweep.ts`）。取景框、卡片底板、侧栏与
+ * 标题栏一律不动；中途连点时镜头从当前位置接着走，不跳切、不露白。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useMotionEnabled } from './surface'
 import { settleSweep, sweep } from './sweep'
 
@@ -13,7 +14,7 @@ export interface PageSwap<K extends string> {
   page: K
   /** 每次真正换页加一；页面内容以它作 key 重放入场动画。 */
   seq: number
-  /** 1 往后翻、-1 往回翻；决定两层往哪边推。 */
+  /** 1 往后翻、-1 往回翻；决定图层带子往哪边推。 */
   dir: 1 | -1
   /** 最近一次换页是不是「不播动画的直接落位」（启动落点、引导的内部跳转）。 */
   instant: boolean
@@ -51,18 +52,18 @@ export function usePageSwap<K extends string>(initial: K, order: (key: K) => num
   return { page, seq, dir, instant, go, jump, target }
 }
 
-interface Leaving {
+interface Layer {
   key: string
+  /** 这一层最后一次渲染的 element 引用：同一 props 对象 → React bailout，DOM、滚动位置与本地状态都保住。 */
   node: ReactNode
-  dir: 1 | -1
 }
 
 /**
  * 一个取景框里的内容层。
  *
- * `oneshot` 档把上一程的图层留在原索引当退场层、新图层追加在后面：索引与 key 都不变，React 复用
- * 同一个 fiber；退场层渲染的是那一层最后一次渲染的 element 引用，props 同一对象 → 直接 bailout，
- * DOM、滚动位置、本地状态与在途 effect 全部保住。播完才把退场层丢掉。
+ * `oneshot` 档把在场图层留成一条带子：换页时旧图层原地不动、新图层追加到末尾（DOM 顺序不变，
+ * React 不会移动已挂载的节点，在途动画也就不会被打断），退场层带 `inert` + `aria-hidden`，
+ * 镜头推到站后才把旧图层一起丢掉。
  *
  * `fade` 档（或动效关掉）逐字退回旧行为：只有一层，播 CSS 入场动画。
  */
@@ -77,62 +78,60 @@ export function LayeredStage({ layerKey, dir, mode, instant = false, enterClass,
 }) {
   const motion = useMotionEnabled()
   const shot = mode === 'oneshot' && motion
-  const [current, setCurrent] = useState(layerKey)
-  const [leaving, setLeaving] = useState<Leaving | null>(null)
-  const nodes = useRef(new Map<string, ReactNode>())
-  const enterRef = useRef<HTMLDivElement | null>(null)
-  const leaveRef = useRef<HTMLDivElement | null>(null)
+  const [layers, setLayers] = useState<Layer[]>([{ key: layerKey, node: children }])
+  const [trip, setTrip] = useState(0)
+  const started = useRef(0)
+  const carriageRef = useRef<HTMLDivElement | null>(null)
 
-  // 每一层最后一次渲染的 element 记在表里：按 key 写，重复渲染幂等（StrictMode 下也安全）。
-  nodes.current.set(layerKey, children)
-
-  if (current !== layerKey) {
-    const from = current
-    const node = nodes.current.get(from)
-    setCurrent(layerKey)
-    setLeaving(shot && !instant && node !== undefined ? { key: from, node, dir } : null)
+  // 当前层永远是列表的最后一项（DOM 顺序不变 = 在途图层不会被重排）。
+  if (layers[layers.length - 1].key !== layerKey) {
+    if (shot && !instant) {
+      setLayers(prev => [...prev, { key: layerKey, node: children }])
+      setTrip(value => value + 1)
+    } else {
+      setLayers([{ key: layerKey, node: children }])
+    }
   }
 
-  // 只留当前层与退场层的 element，长会话里才不会越攒越多。
-  useEffect(() => {
-    for (const key of [...nodes.current.keys()]) {
-      if (key !== layerKey && key !== leaving?.key) nodes.current.delete(key)
-    }
-  }, [layerKey, leaving])
-
   useLayoutEffect(() => {
-    if (!shot || !leaving) return
-    const enter = enterRef.current
-    const leave = leaveRef.current
-    if (!enter || !leave) {
-      setLeaving(null)
-      return
-    }
-    // 上一程还在途就先落终态：不做速度续走，300ms 的短程里看不出来。
-    settleSweep()
-    // 播完只丢「这一程」的退场层：期间若已被新一程接管，就不能把新退场层也一起丢掉。
-    const done = () => setLeaving(now => (now === leaving ? null : now))
-    if (!sweep(enter, leave, leaving.dir, done)) done()
-  }, [shot, leaving])
+    if (trip === 0 || trip === started.current || !shot) return
+    started.current = trip
+    const carriage = carriageRef.current
+    const bodies = carriage ? [...carriage.children].map(page => page.firstElementChild) : []
+    const fresh = bodies[bodies.length - 1]
+    if (!(fresh instanceof HTMLElement)) return
+    const others = bodies.slice(0, -1).filter((el): el is HTMLElement => el instanceof HTMLElement)
+    // 播完只丢「这一程」之前留下的图层：期间若已被新一程接管，就不能把新图层也一起丢掉。
+    const done = () => setLayers(prev => (prev.length > 1 && prev[prev.length - 1].key === layerKey ? prev.slice(-1) : prev))
+    if (!sweep(fresh, others, dir, done)) done()
+  }, [trip, shot, layerKey, dir])
+
+  // 直接落位（启动落点、引导跳转）：在途推移立刻收掉，旧图层当场卸载。
+  useLayoutEffect(() => {
+    if (instant) settleSweep()
+  }, [instant])
 
   // 动效关掉或退回 fade 档：在途的推移立刻落终态，退场层立刻丢掉。
   useLayoutEffect(() => {
     if (shot) return
     settleSweep()
-    setLeaving(null)
+    setLayers(prev => (prev.length > 1 ? prev.slice(-1) : prev))
   }, [shot])
 
-  // 两档共用同一棵结构（只差入场类名与有没有退场层），切换档位时不会把当前页重挂一遍。
+  // 两档共用同一棵结构（只差入场类名与在场图层数），切换档位时不会把当前页重挂一遍。
+  const visible = shot ? layers : layers.slice(-1)
   return (
-    <div className="shot-carriage">
-      {shot && leaving && (
-        <div className="shot-page" key={leaving.key} inert aria-hidden>
-          <div className="shot-body" ref={leaveRef}>{leaving.node}</div>
-        </div>
-      )}
-      <div className="shot-page" key={layerKey}>
-        <div className={`shot-body ${shot ? '' : enterClass}`.trim()} key={layerKey} ref={enterRef}>{children}</div>
-      </div>
+    <div className="shot-carriage" ref={carriageRef}>
+      {visible.map((layer, index) => {
+        const current = index === visible.length - 1
+        return (
+          <div className="shot-page" key={layer.key} inert={current ? undefined : true} aria-hidden={current ? undefined : true}>
+            <div className={`shot-body ${shot ? '' : enterClass}`.trim()} key={layer.key}>
+              {current ? children : layer.node}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }

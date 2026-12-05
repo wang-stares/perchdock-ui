@@ -359,8 +359,9 @@ a { color: inherit; text-decoration: none; }
 }
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 /* ── 换页：只换内容，不搬舞台 ──
-   .shot-stage 只是取景框（裁剪 + 圆角），卡片底板原地不动；旧页直接卸载，
-   新页的滚动容器播一次 190ms 的上浮 + 淡入。没有轨道、站位、视差，也不克隆旧页。 */
+   .shot-stage 只是取景框（裁剪 + 圆角），卡片底板原地不动。fade 档：旧页直接卸载，新页的滚动
+   容器播一次 200ms 的上浮 + 淡入。oneshot 档：.shot-page 是一层一页，镜头在图层带子上推过去
+   （位移只由 sweep.ts 的 WAAPI 挂在 .shot-body 上，这里不写任何位移类）。没有视差，也不克隆旧页。 */
 .shot-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--radius-lg); }
 .shot-carriage { position: absolute; inset: 0; }
 .shot-page { position: absolute; inset: 0; overflow: hidden; }
