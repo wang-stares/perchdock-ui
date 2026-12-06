@@ -88,6 +88,91 @@ const sectionMeta: Record<SettingsSection, { eyebrow: string; title: string; des
   },
 }
 
+/** 设置详情页的第三层：小节标题。标题只在这张表里写一次，卡片与本页目录共用，两处不会漂移。 */
+const BLOCKS = {
+  'appearance-theme': '主题与定时',
+  'appearance-palette': '色板与自定义',
+  'appearance-window': '窗口与版式',
+  'appearance-accent': '强调色与分套',
+  'appearance-contrast': '对比度与代码块',
+  'appearance-motion': '动画与换页',
+  'a11y-vision': '视觉与动态',
+  'a11y-operate': '操作与导航',
+  'a11y-read': '阅读与播报',
+  'startup-launch': '启动',
+  'startup-window': '窗口行为',
+  'startup-autostart': '登录自启',
+  'chat-input': '输入与显示',
+  'chat-agent': '默认形态',
+  'inference-backend': '后端与设备',
+  'inference-gpu': '显卡加速',
+  'inference-advanced': '内置推理高级参数',
+  'inference-edge0': 'Edge0 · 无界方舟',
+  'inference-sources': '模型来源',
+  'storage-dirs': '目录与清理',
+  'storage-download': '下载行为',
+  'storage-reset': '重置偏好',
+  'agent-network': '联网读取',
+  'agent-memory': '本机记忆',
+  'update-auto': '自动更新',
+  'update-state': '当前版本与诊断',
+  'diagnostics-record': '日志记录',
+  'diagnostics-view': '日志查看',
+  'about-info': '版本与信息',
+} as const
+
+type BlockId = keyof typeof BLOCKS
+
+/** 每个分类的小节顺序：本页目录按它渲染，顺序与页面里的排布一致；没有小节的分类不出目录。 */
+const sectionBlocks: Record<SettingsSection, BlockId[]> = {
+  appearance: ['appearance-theme', 'appearance-palette', 'appearance-window', 'appearance-accent', 'appearance-contrast', 'appearance-motion'],
+  accessibility: ['a11y-vision', 'a11y-operate', 'a11y-read'],
+  startup: ['startup-launch', 'startup-window', 'startup-autostart'],
+  inference: ['inference-backend', 'inference-gpu', 'inference-advanced', 'inference-edge0', 'inference-sources'],
+  storage: ['storage-dirs', 'storage-download', 'storage-reset'],
+  agent: ['agent-network', 'agent-memory'],
+  chat: ['chat-input', 'chat-agent'],
+  fonts: [],
+  update: ['update-auto', 'update-state'],
+  diagnostics: ['diagnostics-record', 'diagnostics-view'],
+  about: ['about-info'],
+  updates: [],
+}
+
+/** 小节标题：`card` 是整张卡片的标题，`group` 是长卡片内部的分段标题；id 供本页目录跳转。 */
+function BlockTitle({ id, hint, level = 'card' }: { id: BlockId; hint?: string; level?: 'card' | 'group' }) {
+  const Tag = level === 'card' ? 'h3' : 'h4'
+  return (
+    <>
+      <Tag className={`settings-block-title ${level}`} id={`settings-block-${id}`}>{BLOCKS[id]}</Tag>
+      {hint && <p className="settings-block-hint">{hint}</p>}
+    </>
+  )
+}
+
+/** 本页目录：把第三层直接摊在页首，点一下滚到对应小节；只有两节以上才出。 */
+function SectionToc({ ids, motion }: { ids: BlockId[]; motion: boolean }) {
+  if (ids.length < 2) return null
+  return (
+    <nav className="settings-toc" aria-label="本页目录">
+      <span className="settings-toc-label">本页目录</span>
+      {ids.map(id => (
+        <a
+          key={id}
+          className="chip settings-toc-chip"
+          href={`#settings-block-${id}`}
+          onClick={event => {
+            event.preventDefault()
+            document.getElementById(`settings-block-${id}`)?.scrollIntoView({ behavior: motion ? 'smooth' : 'auto', block: 'start' })
+          }}
+        >
+          {BLOCKS[id]}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
 function themeLabel(value: AppSettings['theme']) {
   return value === 'light' ? '浅色' : value === 'dark' ? '深色' : '跟随系统'
 }
@@ -210,10 +295,7 @@ function AutostartSettings() {
 
   return (
     <section className="settings-card settings-detail-card">
-      <div className="settings-detail-lead">
-        <span className="chip">登录与启动</span>
-        <span>写当前用户的 Run 键，不请求管理员权限。</span>
-      </div>
+      <BlockTitle id="startup-autostart" hint="写当前用户的 Run 键，不请求管理员权限。" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">开机自启</div>
@@ -342,6 +424,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
       <section className="settings-card settings-detail-card">
         <AppearancePreview settings={settings} />
 
+        <BlockTitle id="appearance-theme" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">主题预设</div>
@@ -440,6 +523,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         )}
 
+        <BlockTitle id="appearance-palette" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">界面色板</div>
@@ -544,6 +628,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         )}
 
+        <BlockTitle id="appearance-window" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">窗口材质</div>
@@ -627,6 +712,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         </div>
 
+        <BlockTitle id="appearance-accent" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">深浅色分套强调色</div>
@@ -737,6 +823,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </>
         )}
 
+        <BlockTitle id="appearance-contrast" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">对比度</div>
@@ -790,6 +877,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         </div>
 
+        <BlockTitle id="appearance-motion" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">页面动画</div>
@@ -862,6 +950,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <span>{atDefaults ? '当前全部默认，界面保持现有观感；只有你主动打开的选项才会改变界面。' : `当前 ${activeCount} 项已生效，改哪一项都会立即反馈到界面。`}</span>
       </div>
 
+      <BlockTitle id="a11y-vision" level="group" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">高对比模式</div>
@@ -885,6 +974,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={!settings.motion} label="减少动态效果" describedBy="a11y-motion-desc" onChange={next => onChange({ motion: !next })} />
       </div>
 
+      <BlockTitle id="a11y-operate" level="group" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">放大点击区域</div>
@@ -909,6 +999,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={settings.focusBoost} label="强化键盘焦点" describedBy="a11y-focus-desc" onChange={next => onChange({ focusBoost: next })} />
       </div>
 
+      <BlockTitle id="a11y-read" level="group" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">宽松阅读行距</div>
@@ -953,10 +1044,7 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <div className="settings-detail-lead">
-          <span className="chip">启动</span>
-          <span>只影响下一次打开栖坞，不改系统启动项。</span>
-        </div>
+        <BlockTitle id="startup-launch" hint="只影响下一次打开栖坞，不改系统启动项。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">启动页动画</div>
@@ -985,10 +1073,7 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
       </section>
 
       <section className="settings-card settings-detail-card">
-        <div className="settings-detail-lead">
-          <span className="chip">桌面行为</span>
-          <span>只影响窗口与登录，不改系统级设置。</span>
-        </div>
+        <BlockTitle id="startup-window" hint="只影响窗口与登录，不改系统级设置。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">关闭窗口时收进托盘</div>
@@ -1015,10 +1100,7 @@ function ChatSettings({ settings, onChange }: { settings: AppSettings; onChange:
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <div className="settings-detail-lead">
-          <span className="chip">输入</span>
-          <span>发送键与字号立即生效；默认形态在下一次启动时决定左上角选中项。</span>
-        </div>
+        <BlockTitle id="chat-input" hint="发送键与字号立即生效；默认形态在下一次启动时决定左上角选中项。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">发送快捷键</div>
@@ -1069,10 +1151,7 @@ function ChatSettings({ settings, onChange }: { settings: AppSettings; onChange:
       </section>
 
       <section className="settings-card settings-detail-card">
-        <div className="settings-detail-lead">
-          <span className="chip">默认形态</span>
-          <span>标题栏左上角的当前选择仍以本次会话为准。</span>
-        </div>
+        <BlockTitle id="chat-agent" hint="标题栏左上角的当前选择仍以本次会话为准。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">启动时默认 Agent</div>
@@ -1167,10 +1246,7 @@ function GpuRuntimeSettings() {
 
   return (
     <section className="settings-card settings-detail-card">
-      <div className="settings-detail-lead">
-        <span className="chip">可选组件</span>
-        <span>这是 llama.cpp 的 Vulkan 后端，不包含显卡驱动；缺少 Vulkan 驱动时只能更新驱动。</span>
-      </div>
+      <BlockTitle id="inference-gpu" hint="这是 llama.cpp 的 Vulkan 后端，不包含显卡驱动；缺少 Vulkan 驱动时只能更新驱动。" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">显卡加速组件</div>
@@ -1258,10 +1334,7 @@ function AdvancedInferenceSettings({ settings, onChange }: {
 
   return (
     <section className="settings-card settings-detail-card">
-      <div className="settings-detail-lead">
-        <span className="chip">高级参数</span>
-        <span>只在「内置 llama.cpp」后端生效；Ollama 与 Edge0 使用各自的参数。</span>
-      </div>
+      <BlockTitle id="inference-advanced" hint="只在「内置 llama.cpp」后端生效；Ollama 与 Edge0 使用各自的参数。" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">上下文窗口</div>
@@ -1396,6 +1469,7 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="inference-backend" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">推理后端</div>
@@ -1447,7 +1521,7 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
       <AdvancedInferenceSettings settings={settings} onChange={onChange} />
 
       <section className="settings-card settings-detail-card">
-        <div className="edge0-head">
+        <div className="edge0-head" id="settings-block-inference-edge0">
           <div>
             <div className="setting-name">Edge0 · 无界方舟</div>
             <div className="setting-desc">连接本机 edge0-infer serve 的 OpenAI 兼容接口，默认 127.0.0.1:8000/v1；栖坞不管理该进程，也不下载 106 GB 权重包。</div>
@@ -1564,7 +1638,7 @@ function SourcesSettings({ onStateChange }: { onStateChange: (state: ModelSource
   return (
     <>
       <section className="settings-card settings-detail-card sources-card">
-        <div className="sources-head">
+        <div className="sources-head" id="settings-block-inference-sources">
           <div>
             <div className="setting-name">来源清单</div>
             <div className="setting-desc">已启用的来源参与模型库搜索、推荐与下载；关闭后立即停止请求，并从下载候选中移除。</div>
@@ -1672,10 +1746,7 @@ function DownloadBehaviorSettings({ settings, onChange }: {
 
   return (
     <section className="settings-card settings-detail-card">
-      <div className="settings-detail-lead">
-        <span className="chip">下载与通知</span>
-        <span>并发数按应用启动时读取，改完要重启栖坞；限速对每个下载任务单独生效，体积上限在选源阶段拦截。</span>
-      </div>
+      <BlockTitle id="storage-download" hint="并发数按应用启动时读取，改完要重启栖坞；限速对每个下载任务单独生效，体积上限在选源阶段拦截。" />
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">同时下载数</div>
@@ -1842,6 +1913,7 @@ function StorageSettings({ settings, onChange, onReset }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="storage-dirs" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">数据目录</div>
@@ -1939,6 +2011,7 @@ function StorageSettings({ settings, onChange, onReset }: {
       <DownloadBehaviorSettings settings={settings} onChange={onChange} />
 
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="storage-reset" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">恢复默认设置</div>
@@ -2062,6 +2135,7 @@ function DiagnosticSettings({ settings, onChange }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="diagnostics-record" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">本地诊断日志</div>
@@ -2147,6 +2221,7 @@ function DiagnosticSettings({ settings, onChange }: {
           </>
         )}
 
+        <BlockTitle id="diagnostics-view" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">日志目录</div>
@@ -2239,6 +2314,7 @@ function AgentSettings({ settings, onChange }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="agent-network" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">允许代理联网读取网页</div>
@@ -2256,7 +2332,7 @@ function AgentSettings({ settings, onChange }: {
       </section>
 
       <section className="settings-card settings-detail-card">
-        <div className="sources-head">
+        <div className="sources-head" id="settings-block-agent-memory">
           <div>
             <div className="setting-name">本机记忆</div>
             <div className="setting-desc">当前工作目录：<code>{memory?.workspace || '%APPDATA%\\ModelDock\\workspace'}</code></div>
@@ -2449,6 +2525,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="update-auto" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">启动时自动检查更新</div>
@@ -2493,6 +2570,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
           <Toggle checked={settings.autoInstallOnQuit} label="退出应用时自动安装" onChange={next => onChange({ autoInstallOnQuit: next })} />
         </div>
 
+        <BlockTitle id="update-state" level="group" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">更新诊断</div>
@@ -2801,7 +2879,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
 function AboutSettings({ onReplayTour }: { onReplayTour: () => void }) {
   return (
     <section className="settings-card settings-detail-card">
-      <div className="about-hero">
+      <div className="about-hero" id="settings-block-about-info">
         <div className="about-mark"><BrandMark size={60} /></div>
         <div>
           <div className="about-name">栖坞</div>
@@ -3153,19 +3231,19 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     {
       id: 'appearance',
       title: '外观与主题',
-      summary: '主题与定时 · 色板（可自定义） · 材质与通透度 · 强调色 · 对比度 · 代码块 · 动画与换页效果',
+      summary: '主题与定时 · 色板与自定义 · 窗口与版式 · 强调色与分套 · 对比度与代码块 · 动画与换页',
       icon: ThemeIcon,
     },
     {
       id: 'accessibility',
       title: '无障碍',
-      summary: '高对比 · 减少动态 · 点击区域 · 跳转入口 · 键盘焦点 · 阅读行距 · 屏幕阅读器',
+      summary: '视觉与动态 · 操作与导航 · 阅读与播报',
       icon: AccessibilityIcon,
     },
     {
       id: 'startup',
       title: '启动与窗口',
-      summary: '启动动画 · 启动落点 · 关闭收进托盘 · 登录自启',
+      summary: '启动 · 窗口行为 · 登录自启',
       icon: StartupIcon,
     },
     {
@@ -3177,19 +3255,19 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     {
       id: 'storage',
       title: '存储与数据',
-      summary: '模型目录与占用 · 缓存清理 · 下载并发 / 限速 / 体积上限',
+      summary: '目录与清理 · 下载行为 · 重置偏好',
       icon: StorageIcon,
     },
     {
       id: 'agent',
       title: 'Agent 与联网',
-      summary: '联网读取 · 会话记忆 · 工作目录备忘 · 清空记忆',
+      summary: '联网读取 · 本机记忆',
       icon: AgentIcon,
     },
     {
       id: 'chat',
       title: '对话与输入',
-      summary: '发送快捷键 · 对话字号 · 工作显示 · 长行自动换行',
+      summary: '输入与显示 · 默认形态',
       icon: ChatIcon,
     },
     {
@@ -3201,13 +3279,13 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     {
       id: 'update',
       title: '更新与公告',
-      summary: '启动时自动检查 · 增量更新 · 测试通道',
+      summary: '自动更新 · 当前版本与诊断',
       icon: UpdateIcon,
     },
     {
       id: 'diagnostics',
       title: '日志与诊断',
-      summary: '记录启动 / 模型 / 对话 / Agent 工具 · 预览与清理',
+      summary: '日志记录 · 日志查看',
       icon: LogIcon,
     },
     {
@@ -3267,6 +3345,7 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
       <div className="settings-shell">
         <SectionHeader section={current} onBack={() => goSection(null)} headingRef={detailHeadingRef} />
         <div className="settings-detail-body">
+          <SectionToc ids={sectionBlocks[current]} motion={settings.motion} />
           {current === 'appearance' && <AppearanceSettings settings={settings} onChange={onChange} />}
           {current === 'accessibility' && <AccessibilitySettings settings={settings} onChange={onChange} />}
           {current === 'startup' && <StartupSettings settings={settings} onChange={onChange} />}
