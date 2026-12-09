@@ -1,6 +1,9 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
+
+/** 内核返回的失败类别（network / timeout / checksum / toolarge / disk / notfound / cancelled）。 */
+export interface ApiError extends Error { code?: string }
 
 let config: ApiConfig = {
   baseUrl: (import.meta as any).env?.VITE_API_BASE ?? 'http://127.0.0.1:47821',
@@ -53,13 +56,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => '')
     let detail = text
+    let code: string | undefined
     try {
       const parsed = JSON.parse(text)
       if (typeof parsed === 'string') detail = parsed
-      else if (parsed && typeof parsed.error === 'string') detail = parsed.error
-      else if (parsed && typeof parsed.message === 'string') detail = parsed.message
+      else if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.error === 'string') detail = parsed.error
+        else if (typeof parsed.message === 'string') detail = parsed.message
+        if (typeof parsed.code === 'string') code = parsed.code
+      }
     } catch { /* 非 JSON 错误体就原样展示 */ }
-    throw new Error(detail || `${res.status} ${res.statusText}`)
+    const error = new Error(detail || `${res.status} ${res.statusText}`) as ApiError
+    error.code = code
+    throw error
   }
   return res.json() as Promise<T>
 }
@@ -86,6 +95,9 @@ export const api = {
     request<StoredSession>('/api/chat/sessions', { method: 'POST', body: JSON.stringify({ title, agent }) }),
   renameSession: (id: string, title: string) =>
     request<StoredSession>(`/api/chat/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
+  /** 局部更新：标题 / 置顶 / 归档，没传的字段保持原样。 */
+  updateSession: (id: string, patch: { title?: string; pinned?: boolean; archived?: boolean }) =>
+    request<StoredSession>(`/api/chat/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   exportSession: (id: string) =>
     request<SessionExport>(`/api/chat/sessions/${encodeURIComponent(id)}/export`),
   importSession: (title: string | undefined, turns: StoredTurn[], agent: string) =>
@@ -117,7 +129,10 @@ export const api = {
   deleteModel: (fileName: string) =>
     request<ModelDeleteResult>(`/api/models/${encodeURIComponent(fileName)}`, { method: 'DELETE' }),
   fonts: () => request<FontLibraryState>('/api/fonts'),
-  downloadFont: (id: string) => request<FontLibraryState>('/api/fonts/download', { method: 'POST', body: JSON.stringify({ id }) }),
+  downloadFont: (id: string, signal?: AbortSignal) =>
+    request<FontLibraryState>('/api/fonts/download', { method: 'POST', body: JSON.stringify({ id }), signal }),
+  /** 下载进度：下载期间轮询它画进度条。 */
+  fontProgress: (id: string) => request<FontDownloadProgress>(`/api/fonts/progress?id=${encodeURIComponent(id)}`),
   deleteFont: (id: string) => request<FontLibraryState>(`/api/fonts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** 字体文件带 token 取成 Blob；前端用 FontFace 注册，避免把 token 拼进 CSS。 */
   fontBlob: async (id: string): Promise<Blob> => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Download, Loader2, Search, Trash2, Upload, X } from 'lucide-react'
 import { api } from '../api'
-import type { AppSettings, FontLibraryItem, FontLibraryState } from '../types'
+import type { AppSettings, FontDownloadProgress, FontLibraryItem, FontLibraryState } from '../types'
 import { formatBytes } from './UpdatePanel'
 
 type FontTab = 'all' | 'installed' | 'custom'
@@ -13,7 +13,7 @@ function isRtl(item: FontLibraryItem) {
 }
 
 function customFamily(id: string) {
-  return `TianshuCustomPreview_${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+  return `PerchDockCustomPreview_${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
 }
 
 /** 用户上传字体不能像目录字体那样带静态预览子集，取回 Blob 后临时注册 FontFace。 */
@@ -71,7 +71,7 @@ function FontCard({ item, selected, busy, onUse, onDelete }: {
         {installed && <Check size={15} className="font-installed-mark" aria-label="已安装" />}
       </div>
       {item.source === 'catalog'
-        ? <div className="font-preview-sample" dir={isRtl(item) ? 'rtl' : 'ltr'} style={{ fontFamily: `"TianshuPreview_${item.id}", sans-serif` }}>{item.sample}</div>
+        ? <div className="font-preview-sample" dir={isRtl(item) ? 'rtl' : 'ltr'} style={{ fontFamily: `"PerchDockPreview_${item.id}", sans-serif` }}>{item.sample}</div>
         : <CustomFontPreview item={item} />}
       <div className="font-card-badges">
         {item.languages.map(language => <span key={language}>{language}</span>)}
@@ -113,6 +113,9 @@ export function FontLibrary({ value, onChange }: {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [progress, setProgress] = useState<FontDownloadProgress | null>(null)
+  const [failed, setFailed] = useState<FontLibraryItem | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const load = () => {
@@ -128,11 +131,22 @@ export function FontLibrary({ value, onChange }: {
   }, [])
 
   const allItems = useMemo(() => state ? [...state.catalog, ...state.custom] : [], [state])
+
+  // 字体已下载但没能注册成 FontFace：内核回退到系统字体时发事件，这里给出可读提示与重试入口。
+  useEffect(() => {
+    const onFailed = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id
+      const name = allItems.find(item => item.id === id)?.name ?? id ?? '该字体'
+      setError(`「${name}」已下载但没能加载，已回到系统字体。可以重试一次，或换一款字体。`)
+    }
+    window.addEventListener('perchdock:font-failed', onFailed)
+    return () => window.removeEventListener('perchdock:font-failed', onFailed)
+  }, [allItems])
   const languages = useMemo(() => Array.from(new Set(allItems.flatMap(item => item.languages))).sort(), [allItems])
   const styles = useMemo(() => Array.from(new Set(allItems.flatMap(item => item.styles))).sort(), [allItems])
 
   const previewCss = useMemo(() => (state?.catalog ?? [])
-    .map(item => `@font-face{font-family:"TianshuPreview_${item.id}";src:url("${item.previewUrl}") format("truetype");font-display:swap;}`)
+    .map(item => `@font-face{font-family:"PerchDockPreview_${item.id}";src:url("${item.previewUrl}") format("truetype");font-display:swap;}`)
     .join('\n'), [state])
 
   const filtered = useMemo(() => {
@@ -150,21 +164,41 @@ export function FontLibrary({ value, onChange }: {
   async function useFont(item: FontLibraryItem) {
     setError('')
     setMessage('')
+    setFailed(null)
     const key = item.source === 'catalog' ? `catalog:${item.id}` : `custom:${item.id}`
     if (!item.installed) {
       setBusy(`download:${item.id}`)
+      setProgress(null)
+      const controller = new AbortController()
+      abortRef.current = controller
+      const timer = window.setInterval(() => {
+        void api.fontProgress(item.id).then(setProgress).catch(() => { /* 进度读不到不影响下载本身 */ })
+      }, 400)
       try {
-        const next = await api.downloadFont(item.id)
+        const next = await api.downloadFont(item.id, controller.signal)
         setState(next)
       } catch (err) {
-        setError(err instanceof Error ? err.message : '字体下载失败')
-        setBusy('')
+        if (controller.signal.aborted) {
+          setError('已取消下载，字体没有落盘。')
+        } else {
+          setError(err instanceof Error ? err.message : '字体下载失败')
+          setFailed(item)
+        }
         return
+      } finally {
+        window.clearInterval(timer)
+        abortRef.current = null
+        setProgress(null)
+        setBusy('')
       }
     }
     onChange({ chatFont: key })
-    setBusy('')
     setMessage(`已使用「${item.name}」，只作用于对话阅读区。`)
+  }
+
+  /** 取消正在进行的下载：断掉请求，内核那边的下载随之取消，临时文件由它自己清掉。 */
+  function cancelDownload() {
+    abortRef.current?.abort()
   }
 
   async function removeFont(item: FontLibraryItem) {
@@ -211,6 +245,8 @@ export function FontLibrary({ value, onChange }: {
       if (fileInput.current) fileInput.current.value = ''
     }
   }
+
+  const percent = progress && progress.total > 0 ? Math.min(100, Math.round(progress.received / progress.total * 100)) : 0
 
   return (
     <div className="font-library">
@@ -274,7 +310,23 @@ export function FontLibrary({ value, onChange }: {
           <span className="font-count">{filtered.length} 款 · {state ? formatBytes(state.totalBytes) : '读取中'}</span>
         </div>
 
-        {error && <div className="font-error">{error}</div>}
+        {progress?.active && (
+          <div className="font-progress">
+            <div className="font-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+              <span style={{ width: `${percent}%` }} />
+            </div>
+            <span className="font-progress-text">
+              正在下载 {formatBytes(progress.received)} / {formatBytes(progress.total)} · 第 {progress.attempt} 次尝试 · 共 {progress.sourceCount} 个源
+            </span>
+            <button type="button" className="btn ghost sm" onClick={cancelDownload}>取消</button>
+          </div>
+        )}
+        {error && (
+          <div className="font-error">
+            <span>{error}</span>
+            {failed && <button type="button" className="btn soft sm" onClick={() => void useFont(failed)}>重试</button>}
+          </div>
+        )}
         {message && <div className="font-message"><Check size={14} />{message}</div>}
 
         {!state && !error && <div className="font-loading"><Loader2 className="spin" size={16} />正在读取字体库…</div>}

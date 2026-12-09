@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUp, Bot, Boxes, CircleStop, Cpu, Download, FolderTree, ImagePlus, Lock, Loader2, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Power, Search, Sparkles, Target, Trash2, Upload, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, ChevronDown, ChevronRight, CircleStop, Download, FolderTree, ImagePlus, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Power, Search, Sparkles, Target, Trash2, Upload, Wrench, X } from 'lucide-react'
 import { surface, surfaceReset, useSurfaces } from '../motion/surface'
 import { agentApi, api, streamAgent, streamChat } from '../api'
 import { WorkspacePanel } from '../components/WorkspacePanel'
@@ -73,6 +73,15 @@ function timeLabel(iso: string) {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 }
 
+/** 会话列表的固定次序：置顶在前，同档按最近更新倒序。服务端已经排过，前端再排一次是为了本地改完马上生效。 */
+function sortSessions(list: StoredSession[]) {
+  return [...list].sort((left, right) => {
+    const pinned = Number(Boolean(right.pinned)) - Number(Boolean(left.pinned))
+    if (pinned !== 0) return pinned
+    return (Date.parse(right.updatedAt) || 0) - (Date.parse(left.updatedAt) || 0)
+  })
+}
+
 /** 导出文件名只去掉 Windows 不认的字符，不把中文标题改写成拼音。 */
 function sessionFileStem(title: string) {
   const cleaned = title.replace(/[\\/:*?"<>|\r\n]/g, '_').trim().slice(0, 40)
@@ -105,7 +114,7 @@ function memoryTime(iso: string) {
 
 // 对话页是全应用最重的一页：下载轮询、toast、更新检查都会引起 App 重渲染。
 // 这里用 memo 把它隔开——只要 agent 与四项偏好没变，父级重渲染不再带着整页消息一起重算。
-export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels }: {
+export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels, onGuideChat, onGuideWorkspace }: {
   toast: (message: string) => void
   // 当前 agent 形态由标题栏左上角决定（4.0.0 阶段 0）；本页只消费它，不再自带开关。
   agent: AgentProfileId
@@ -115,8 +124,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   announce: boolean
   /** 工作显示档位：详细 / 普通 / 缩略；不传按普通处理。 */
   workDisplay?: WorkDisplayMode
-  onOpenLibrary: () => void
-  onOpenModels: () => void
+  onOpenLibrary: (origin?: HTMLElement) => void
+  onOpenModels: (origin?: HTMLElement) => void
+  /** 上手清单：发出第一条消息 / 打开过工作区时各通知一次，由 App 记进度。 */
+  onGuideChat?: () => void
+  onGuideWorkspace?: () => void
 }) {
   const [sessions, setSessions] = useState<StoredSession[]>([])
   const [activeId, setActiveId] = useState<string>('')
@@ -141,6 +153,54 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   useEffect(() => {
     try { localStorage.setItem('perchdock.sessionsCollapsed', sessionsCollapsed ? '1' : '0') } catch { /* 忽略 */ }
   }, [sessionsCollapsed])
+  // 折叠/展开期间临时打开栅格列过渡；平时关掉，避免拖右栏宽度时被过渡拖慢。
+  // 用 DOM 类而不是 state：class 切换不触发整页重渲染，长会话列表不会在动画首尾各重算一次。
+  const layoutRef = useRef<HTMLDivElement | null>(null)
+  const sessionsMoveTimer = useRef<number | null>(null)
+  const toggleSessions = (next: boolean) => {
+    if (next === sessionsCollapsed) return
+    const layout = layoutRef.current
+    layout?.classList.add('sessions-moving')
+    setSessionsCollapsed(next)
+    if (sessionsMoveTimer.current) window.clearTimeout(sessionsMoveTimer.current)
+    sessionsMoveTimer.current = window.setTimeout(() => {
+      layout?.classList.remove('sessions-moving')
+      sessionsMoveTimer.current = null
+    }, 220)
+  }
+  useEffect(() => () => {
+    if (sessionsMoveTimer.current) window.clearTimeout(sessionsMoveTimer.current)
+  }, [])
+  // 每行的操作收进一个浮层菜单；同时只开一个，点外面 / Esc / 滚动都会收起。
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const [sessionMenu, setSessionMenu] = useState<{ id: string; left: number; top: number; above: boolean } | null>(null)
+  const sessionMenuRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!sessionMenu) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Element && target.closest('[data-session-menu-trigger]')) return
+      if (target instanceof Node && sessionMenuRef.current?.contains(target)) return
+      setSessionMenu(null)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSessionMenu(null)
+    }
+    const onScroll = () => setSessionMenu(null)
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', onScroll)
+    document.addEventListener('scroll', onScroll, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onScroll)
+      document.removeEventListener('scroll', onScroll, true)
+    }
+  }, [sessionMenu])
+
+  // 切形态、收起会话列、切会话时，行菜单都不该留在屏幕上。
+  useEffect(() => { setSessionMenu(null) }, [agent, sessionsCollapsed, activeId])
   const [input, setInput] = useState('')
   const [images, setImages] = useState<AttachedImage[]>([])
   const imageInputRef = useRef<HTMLInputElement | null>(null)
@@ -288,13 +348,19 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   const active = sessions.find(s => s.id === activeId) || null
   // 搜索在本地过滤：会话已经整份在内存里，再起一个后端索引只会多一层不一致。
-  // 标题与正文都搜，预览只显示最后一条，但搜到的是整段会话。
-  const visibleSessions = useMemo(() => {
+  // 标题与正文都搜，预览只显示最后一条，但搜到的是整段会话。归档单独成组，默认收起来。
+  const { visibleSessions, archivedSessions } = useMemo(() => {
     const query = sessionQuery.trim().toLocaleLowerCase('zh-CN')
-    if (!query) return sessions
-    return sessions.filter(session =>
-      session.title.toLocaleLowerCase('zh-CN').includes(query) ||
-      session.turns.some(turn => turn.content.toLocaleLowerCase('zh-CN').includes(query)))
+    const matched = query
+      ? sessions.filter(session =>
+        session.title.toLocaleLowerCase('zh-CN').includes(query) ||
+        session.turns.some(turn => turn.content.toLocaleLowerCase('zh-CN').includes(query)))
+      : sessions
+    const ordered = sortSessions(matched)
+    return {
+      visibleSessions: ordered.filter(session => !session.archived),
+      archivedSessions: ordered.filter(session => session.archived),
+    }
   }, [sessions, sessionQuery])
   // 三态分开：把"还没问到"渲染成"没有模型"，sidecar 慢一点用户就会看到"你去下载"，
   // 而机器上其实装着模型——这是真浏览器里抓到的（第 16 轮）。
@@ -346,12 +412,13 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         setModels(chatModels)
         setLoaded(chatModels.loaded ?? [])
         if (chatModels.busy) toast(`内核正在${chatModels.busy}，完成后刷新就会看到运行态`)
-        const pick = list.lastSessionId && list.sessions.some(s => s.id === list.lastSessionId)
+        const openSessions = list.sessions.filter(session => !session.archived)
+        const pick = list.lastSessionId && openSessions.some(s => s.id === list.lastSessionId)
           ? list.lastSessionId
-          : list.sessions[0]?.id
+          : openSessions[0]?.id
         if (pick) {
           setActiveId(pick)
-          const found = list.sessions.find(s => s.id === pick)
+          const found = openSessions.find(s => s.id === pick)
           setMessages(found ? toUi(found.turns) : [])
         }
       } catch (e) {
@@ -423,6 +490,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   function changeRightView(next: 'overview' | 'workspace') {
     setRightView(next)
+    if (next === 'workspace') onGuideWorkspace?.()
     try { localStorage.setItem('perchdock.rightView', next) } catch { /* 隐私模式忽略 */ }
   }
 
@@ -464,10 +532,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     try {
       const list = await api.sessions(agent)
       setSessions(list.sessions)
-      const pick = prefer && list.sessions.some(s => s.id === prefer) ? prefer : (list.sessions[0]?.id ?? '')
+      const openSessions = list.sessions.filter(session => !session.archived)
+      const pick = prefer && openSessions.some(s => s.id === prefer) ? prefer : (openSessions[0]?.id ?? '')
       setActiveId(pick)
       void loadGoal(pick)
-      const found = list.sessions.find(s => s.id === pick)
+      const found = openSessions.find(s => s.id === pick)
       stickToBottom.current = true
       setMessages(found ? toUi(found.turns) : [])
       // 会话的第一条发出去之后才绑上模型，所以发完还要刷一次运行态；不刷状态条会停在「未启动」。
@@ -494,6 +563,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   function openSession(session: StoredSession) {
     if (sending) return
+    setSessionMenu(null)
     setActiveId(session.id)
     void loadGoal(session.id)
     setGoalError('')
@@ -512,17 +582,76 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   }
 
   async function deleteSession(id: string) {
-    if (sending) return
+    if (sending) {
+      toast('正在回复，等这一轮结束再删除会话')
+      return
+    }
     try {
       await api.deleteSession(id)
       const left = sessions.filter(s => s.id !== id)
       setSessions(left)
-      if (activeId === id) {
-        const next = left[0]
-        setActiveId(next?.id ?? '')
-        setMessages(next ? toUi(next.turns) : [])
+      if (editingSessionId === id) {
+        setEditingSessionId('')
+        setEditingTitle('')
       }
+      if (activeId === id) {
+        const next = sortSessions(left.filter(session => !session.archived))[0]
+        if (next) openSession(next)
+        else {
+          // 删掉最后一条会话后立刻补一个空会话：会话列表不会停在空洞上，
+          // 也不会因为 activeId 为空让输入框看起来还能发却没有落点。
+          setActiveId('')
+          setMessages([])
+          setGoal(null)
+          setResult(null)
+          setError('')
+          clearStreamText()
+          setTimeline([])
+          setProcessAt(-1)
+          setTodo([])
+          setStopNote('')
+          await createSession()
+        }
+      }
+      toast('会话已删除')
     } catch (e) { toast(e instanceof Error ? e.message : '删除会话失败') }
+  }
+
+  async function togglePin(session: StoredSession) {
+    try {
+      const updated = await api.updateSession(session.id, { pinned: !session.pinned })
+      setSessions(prev => prev.map(item => item.id === updated.id ? updated : item))
+      toast(updated.pinned ? '已置顶会话' : '已取消置顶')
+    } catch (e) { toast(e instanceof Error ? e.message : '更新置顶失败') }
+  }
+
+  async function setSessionArchived(session: StoredSession, archived: boolean) {
+    if (sending) {
+      toast(archived ? '正在回复，等这一轮结束再归档' : '正在回复，等这一轮结束再取消归档')
+      return
+    }
+    try {
+      const updated = await api.updateSession(session.id, { archived })
+      const next = sessions.map(item => item.id === updated.id ? updated : item)
+      setSessions(next)
+      if (archived && session.id === activeId) {
+        const fallback = sortSessions(next.filter(item => !item.archived))[0]
+        if (fallback) openSession(fallback)
+        else {
+          setActiveId('')
+          setMessages([])
+          setGoal(null)
+          setResult(null)
+          setError('')
+          clearStreamText()
+          setTimeline([])
+          setProcessAt(-1)
+          setTodo([])
+          setStopNote('')
+        }
+      }
+      toast(archived ? '已归档会话，可在「已归档」里找回' : '已取消归档')
+    } catch (e) { toast(e instanceof Error ? e.message : (archived ? '归档会话失败' : '取消归档失败')) }
   }
 
   function startRename(session: StoredSession) {
@@ -803,6 +932,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (!followPlan) setApprovedPlan('')
     stickToBottom.current = true
     setMessages(prev => [...prev, { role: 'user', content, images: outgoing.map(image => image.url) }])
+    onGuideChat?.()
     // 过程块挂在本轮回答的位置：回答还没来时它跟在这一条用户消息后面。
     setProcessAt(messages.length + 1)
     const controller = new AbortController()
@@ -1029,8 +1159,13 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   function renderMessage(message: UiMessage, index: number) {
     return (
       <div key={index} className={`message ${message.role}`}>
+        {message.role === 'assistant' && message.thinking && timeline.length === 0 && (
+          <div className="msg-think">
+            <ThinkingRow text={message.thinking} mode={workDisplay} />
+          </div>
+        )}
         {message.role === 'assistant' ? (
-          <div className="msg-body assistant"><span className="msg-avatar">星</span><MarkdownBody content={message.content} /></div>
+          <div className="msg-body assistant"><MarkdownBody content={message.content} /></div>
         ) : (
           <div className="bubble-user">
             {message.images && message.images.length > 0 && (
@@ -1048,7 +1183,6 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             <CircleStop />已停止 · 这条回答不完整，不会带入后续对话
           </div>
         )}
-        {message.thinking && <ThinkingRow text={message.thinking} mode={workDisplay} />}
         <div className={`msg-meta ${message.role}`}>{message.role === 'assistant' ? '栖坞' : (
           <>
             {typeof message.turnIndex === 'number' && (
@@ -1080,74 +1214,112 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     ? <WorkTimeline items={timeline} live={sending} startedAt={runStartRef.current} onHeightChange={pinBottom} mode={workDisplay} thinking={runThinking} />
     : null
 
+  /** 行内操作按钮只露出一个「⋯」；菜单用 fixed 浮层，避免被会话列表的滚动容器裁掉。 */
+  function openSessionMenu(event: React.MouseEvent<HTMLButtonElement>, session: StoredSession) {
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    const width = 176
+    const gap = 6
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+    // 菜单大约 190px 高；靠近底部时向上展开，避免超出窗口。
+    const above = rect.bottom + gap + 190 > window.innerHeight - 8
+    setSessionMenu(prev => prev?.id === session.id
+      ? null
+      : { id: session.id, left, top: above ? rect.top - gap : rect.bottom + gap, above })
+  }
+
+  function renderSessionRow(session: StoredSession, archived: boolean) {
+    return (
+      <div key={session.id}
+        className={`session-item ${session.id === activeId ? 'active' : ''} ${session.id === editingSessionId ? 'editing' : ''} ${archived ? 'archived' : ''}`}
+        onClick={() => { if (session.id !== editingSessionId) openSession(session) }}>
+        <div className="session-line">
+          {session.id === editingSessionId ? (
+            <input className="session-rename-input" value={editingTitle} autoFocus maxLength={80}
+              aria-label="重命名会话"
+              onChange={e => setEditingTitle(e.target.value)}
+              onClick={e => e.stopPropagation()}
+              onBlur={() => void commitRename()}
+              onKeyDown={e => {
+                if (e.key === 'Enter') { e.preventDefault(); void commitRename() }
+                else if (e.key === 'Escape') { e.preventDefault(); cancelRename() }
+              }} />
+          ) : (
+            <>
+              {session.pinned && <Pin className="session-pin-mark" aria-label="已置顶" />}
+              <div className="session-name">{session.title || '未命名会话'}</div>
+              <button type="button" className="session-more" data-session-menu-trigger
+                title="会话操作" aria-label={`${session.title || '未命名会话'} 的会话操作`}
+                aria-haspopup="menu" aria-expanded={sessionMenu?.id === session.id}
+                onClick={e => openSessionMenu(e, session)}><MoreHorizontal /></button>
+            </>
+          )}
+        </div>
+        <div className="session-preview">{session.turns[session.turns.length - 1]?.content || '暂无消息'}</div>
+      </div>
+    )
+  }
+
   return (
-    <div className={`chat-layout chat-font-${chatFontSize} ${chatWrapLong ? '' : 'chat-long-lines'}`} style={layoutStyle}>
+    <div ref={layoutRef} className={`chat-layout chat-font-${chatFontSize} ${chatWrapLong ? '' : 'chat-long-lines'}`} style={layoutStyle}>
       <aside className={`chat-col sessions-panel chat-panel ${sessionsCollapsed ? 'collapsed' : ''}`}>
         <input ref={importInputRef} type="file" accept=".json,application/json" hidden onChange={e => void importSessionFile(e)} />
-        {sessionsCollapsed ? (
-          <div className="sessions-collapsed">
-            <button className="btn ghost icon sm" onClick={() => setSessionsCollapsed(false)}
-              aria-expanded={false} aria-label="展开会话列表" title="展开会话列表"><PanelLeftOpen /></button>
-            <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
+        <div
+          className={`sessions-expanded ${sessionsCollapsed ? 'is-hidden' : ''}`}
+          inert={sessionsCollapsed ? true : undefined}
+          aria-hidden={sessionsCollapsed}
+        >
+          <div className="sessions-head">
+            <span className="sessions-title">会话</span>
+            <span className="sessions-head-actions">
+              <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
+              <button className="btn ghost icon sm" onClick={() => importInputRef.current?.click()} disabled={sending}
+                aria-label="导入会话" title={sending ? '正在回复，暂时不能导入' : '导入会话 JSON'}><Upload /></button>
+              <button className="btn ghost icon sm" onClick={() => toggleSessions(true)}
+                aria-expanded={true} aria-label="收起会话列表" title="收起会话列表"><PanelLeftClose /></button>
+            </span>
           </div>
-        ) : (
-        <div className="sessions-head">
-          <span className="sessions-title">会话</span>
-          <span className="sessions-head-actions">
-            <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
-            <button className="btn ghost icon sm" onClick={() => importInputRef.current?.click()} disabled={sending}
-              aria-label="导入会话" title={sending ? '正在回复，暂时不能导入' : '导入会话 JSON'}><Upload /></button>
-            <button className="btn ghost icon sm" onClick={() => setSessionsCollapsed(true)}
-              aria-expanded={true} aria-label="收起会话列表" title="收起会话列表"><PanelLeftClose /></button>
-          </span>
-        </div>
-        )}
-        {!sessionsCollapsed && (
-        <div className="search session-search">
-          <Search />
-          <input value={sessionQuery} onChange={e => setSessionQuery(e.target.value)}
-            placeholder="搜索标题或对话内容" aria-label="搜索会话" spellCheck={false} />
-          {sessionQuery && (
-            <button type="button" className="session-search-clear" onClick={() => setSessionQuery('')}
-              aria-label="清除搜索" title="清除搜索"><X /></button>
-          )}
-        </div>
-        )}
-        {!sessionsCollapsed && (
-        <div className="session-list">
-          {visibleSessions.map(session => (
-            <div key={session.id}
-              className={`session-item ${session.id === activeId ? 'active' : ''} ${session.id === editingSessionId ? 'editing' : ''}`}
-              onClick={() => { if (session.id !== editingSessionId) openSession(session) }}>
-              <div className="session-line">
-                {session.id === editingSessionId ? (
-                  <input className="session-rename-input" value={editingTitle} autoFocus maxLength={80}
-                    aria-label="重命名会话"
-                    onChange={e => setEditingTitle(e.target.value)}
-                    onClick={e => e.stopPropagation()}
-                    onBlur={() => void commitRename()}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') { e.preventDefault(); void commitRename() }
-                      else if (e.key === 'Escape') { e.preventDefault(); cancelRename() }
-                    }} />
-                ) : (
-                  <div className="session-name">{session.title || '未命名会话'}</div>
-                )}
-                {session.id !== editingSessionId && (
-                  <button type="button" className="session-rename" title="重命名会话" aria-label={`重命名 ${session.title || '会话'}`}
-                    onClick={e => { e.stopPropagation(); startRename(session) }}><Pencil /></button>
-                )}
+          <div className="search session-search">
+            <Search />
+            <input value={sessionQuery} onChange={e => setSessionQuery(e.target.value)}
+              placeholder="搜索标题或对话内容" aria-label="搜索会话" spellCheck={false} />
+            {sessionQuery && (
+              <button type="button" className="session-search-clear" onClick={() => setSessionQuery('')}
+                aria-label="清除搜索" title="清除搜索"><X /></button>
+            )}
+          </div>
+          <div className="session-list">
+            {visibleSessions.map(session => renderSessionRow(session, false))}
+            {!loading && sessions.length === 0 && <div className="note" style={{ padding: 10 }}>暂无会话，点击右上角新建会话。</div>}
+            {!loading && visibleSessions.length === 0 && archivedSessions.length > 0 && (
+              <div className="note" style={{ padding: 10 }}>没有进行中的会话，已归档的会话在下面。</div>
+            )}
+            {!loading && sessions.length > 0 && visibleSessions.length === 0 && archivedSessions.length === 0 && (
+              <div className="note" style={{ padding: 10 }}>没有匹配的会话。</div>
+            )}
+            {archivedSessions.length > 0 && (
+              <div className="session-archive">
+                <button type="button" className="session-archive-toggle"
+                  onClick={() => setArchivedOpen(open => !open)} aria-expanded={archivedOpen}>
+                  <Archive />
+                  <span className="grow">已归档</span>
+                  <span className="session-archive-count">{archivedSessions.length}</span>
+                  {archivedOpen ? <ChevronDown /> : <ChevronRight />}
+                </button>
+                {archivedOpen && archivedSessions.map(session => renderSessionRow(session, true))}
               </div>
-              <div className="session-preview">{session.turns[session.turns.length - 1]?.content || '暂无消息'}</div>
-            </div>
-          ))}
-          {!loading && sessions.length > 0 && visibleSessions.length === 0 && (
-            <div className="note" style={{ padding: 10 }}>没有匹配的会话。</div>
-          )}
-          {!loading && sessions.length === 0 && <div className="note" style={{ padding: 10 }}>暂无会话，点击右上角新建会话。</div>}
+            )}
+          </div>
         </div>
-        )}
-        {!sessionsCollapsed && active && <button className="btn ghost sm" style={{ marginTop: 8, color: 'var(--text-3)' }} onClick={() => void deleteSession(active.id)}><Trash2 />删除会话</button>}
+        <div
+          className={`sessions-collapsed ${sessionsCollapsed ? '' : 'is-hidden'}`}
+          inert={!sessionsCollapsed ? true : undefined}
+          aria-hidden={!sessionsCollapsed}
+        >
+          <button className="btn ghost icon sm" onClick={() => toggleSessions(false)}
+            aria-expanded={false} aria-label="展开会话列表" title="展开会话列表"><PanelLeftOpen /></button>
+          <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
+        </div>
       </aside>
 
       <section className="chat-col chat-center">
@@ -1156,11 +1328,13 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             <div className="chat-title">{active?.title || '新会话'}</div>
             <div className="chat-sub"><i className="status-dot" />{models?.backendDetail || '正在探测本机后端…'}{models?.busy ? <span>· <Loader2 className="spin" style={{ width: 12, height: 12 }} /> {models.busy}</span> : null}</div>
           </div>
-          {active && (
-            <button className="btn ghost icon sm" onClick={() => void exportActiveSession()}
-              title="导出当前会话" aria-label="导出当前会话"><Download /></button>
-          )}
-          {sending && <button className="btn" onClick={stop}><CircleStop />停止</button>}
+          <div className="chat-head-actions">
+            {active && (
+              <button className="btn ghost icon sm" onClick={() => void exportActiveSession()}
+                title="导出当前会话" aria-label="导出当前会话"><Download /></button>
+            )}
+            {sending && <button className="btn" onClick={stop}><CircleStop />停止</button>}
+          </div>
         </div>
 
         <div className="messages" ref={messageListRef}
@@ -1193,7 +1367,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                   </div>
                 ) : !loading ? (
                   <div className="empty-chat-cta">
-                    <button className="btn primary sm" onClick={onOpenLibrary}><Boxes />前往模型库选择模型</button>
+                    <button className="btn primary sm" onClick={event => onOpenLibrary(event.currentTarget)}><Boxes />前往模型库选择模型</button>
                     <span>已安装 Ollama？启动后返回本页，将自动识别可用模型。</span>
                   </div>
                 ) : null}
@@ -1210,7 +1384,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
               {streamText && (
                 <div className="message assistant">
-                  <div className="msg-body assistant"><span className="msg-avatar">星</span><MarkdownBody content={streamText} streaming /><span className="caret" /></div>
+                  <div className="msg-body assistant"><MarkdownBody content={streamText} streaming /><span className="caret" /></div>
                   <div className="msg-meta">{sending ? '正在生成…' : '栖坞'}</div>
                 </div>
               )}
@@ -1236,49 +1410,6 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           {error && <div className="empty-state" style={{ padding: '11px 14px', color: 'var(--danger)', background: 'var(--danger-soft)', textAlign: 'left' }}>{error}</div>}
         </div>
 
-        <div className="status-strip" role={announce ? 'status' : undefined} aria-live={announce ? 'polite' : 'off'} aria-label="本次执行的状态">
-          <button type="button" className={`strip-chip ${agentMode ? 'accent' : ''}`} onClick={() => { if (!sending) { setAgentMode(v => !v); setTimeline([]); setProcessAt(-1); setTodo([]) } }} title={agentMode ? '关闭任务模式：这一句只是聊天' : '打开任务模式：由当前形态的 agent 分步执行'}>
-            <Wrench />{agentMode ? '任务' : '纯对话'}
-          </button>
-          <span className="strip-chip" title={profile === 'office' ? '办公 agent：只读写工作区文件，不执行任何命令' : '编程 agent：读写文件并按白名单执行命令'}>
-            {profile === 'office' ? '办公' : '编程'}
-          </span>
-          {boundModel.length === 0 && loaded.length > 1 ? (
-            <select
-              className="strip-chip"
-              data-tour="chat-model"
-              value={chosenModel}
-              onChange={e => setChosenModel(e.target.value)}
-              aria-label="从已启动的模型里选一份"
-              title={`本机同时驻留了 ${loaded.length} 份模型，先指定这个会话用哪一份`}
-            >
-              <option value="">选择已启动的模型…</option>
-              {loaded.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>
-          ) : (
-            <button type="button" className={`strip-chip ${boundModel ? 'locked' : 'warn'}`} data-tour="chat-model" onClick={onOpenModels} title={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}>
-              <Lock />{chipLabel}
-            </button>
-          )}
-          {agentMode && (
-            <button type="button" className={`strip-chip ${planOnly ? 'plan' : approvedPlan ? 'accent' : ''}`} onClick={() => { if (!sending) { const next = !planOnly; setPlanOnly(next); try { localStorage.setItem('tianshu.agentPlanOnly', next ? '1' : '0') } catch { /* 忽略存储失败 */ } } }} title={planOnly ? '只读计划态：写盘与命令在执行器就被拒，只准写那一份计划文件' : '点击切到只读计划：先看再给计划，这一步不会改文件'}>
-              {planOnly ? '只读计划 · 不会改文件' : approvedPlan ? '按已批准的计划' : '写入需确认'}
-            </button>
-          )}
-          {goal && (
-            <span className={`strip-chip ${goal.state === 'active' && !goalSuspended ? 'accent' : goal.state === 'blocked' || goalSuspended ? 'warn' : ''}`} title={goalSuspended ? '这一轮是只读计划：不消耗目标轮次与 token，也不自动续跑。计划批准后照常推进。' : goal.objective}>
-              <Target />目标 {goal.turns.used}{goal.turns.limit ? `/${goal.turns.limit}` : ''} 轮{goalSuspended ? ' · 本轮不推进' : ''}
-            </span>
-          )}
-          {subtasks.some(item => item.status === 'running') && (
-            <span className="strip-chip accent" title="子任务在跑。推理是一次一份，多个子体排队是正常现象">
-              <Bot />{subtasks.filter(item => item.status === 'running').length} 个子任务
-            </span>
-          )}
-          <span className="grow" />
-          <span className="strip-num" title="历史占用与后端这次给的真实预算">上下文 {metrics.context}</span>
-        </div>
-
         {approvedPlan && (
           <div className="first-run-tip" style={{ marginBottom: 10 }}>
             <span className="first-run-icon" aria-hidden><Play size={15} /></span>
@@ -1296,7 +1427,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           </div>
         )}
 
-        <div className="composer" data-tour="chat-composer">
+        <div className="composer" data-guide="chat-composer">
           {images.length > 0 && (
             <div className="image-strip">
               {images.map(image => (
@@ -1328,9 +1459,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             placeholder={!hasModels ? '本机没有可用模型，请先去模型库下载…' : loaded.length === 0 && boundModel.length === 0 ? '先在「我的模型」启动一份模型，再回来发消息…' : (agentMode ? (planOnly ? '描述任务，先看再给计划（这一步不会改文件）' : (profile === 'office' ? '描述任务，例如：把工作目录里的笔记整理成一份周报' : '描述任务，例如：读一下工作目录，写一份 README')) : '输入消息，或附一张图让模型看看…')}
             aria-label="消息输入"
           />
-          <div className="composer-foot">
-            {/* 模式、模型、写权限这些"状态"已经收进输入框上方的状态条，这里只留真正的动作。
-                之前同一个控制在三处重复（标题行、输入框下排、右栏），改一处忘另一处就会说谎。 */}
+          <div className="composer-foot" role={announce ? 'status' : undefined} aria-live={announce ? 'polite' : 'off'} aria-label="本次执行的状态">
             <input
               ref={imageInputRef}
               type="file"
@@ -1349,10 +1478,45 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             >
               <ImagePlus size={15} />
             </button>
-            <span className="composer-chip" title={agentMode ? '读写只限工作目录；这条线由执行器兜，不靠提示词' : '纯对话不动任何文件'}>
-              <Cpu />本地推理 · {agentMode ? '动手只看工作目录' : '不改文件'}
+            <button type="button" className={`strip-chip ${agentMode ? 'accent' : ''}`} onClick={() => { if (!sending) { setAgentMode(v => !v); setTimeline([]); setProcessAt(-1); setTodo([]) } }} title={agentMode ? '关闭任务模式：这一句只是聊天' : '打开任务模式：由当前形态的 agent 分步执行'}>
+              <Wrench />{agentMode ? '任务' : '纯对话'}
+            </button>
+            <span className="strip-chip accent" title={profile === 'office' ? '办公 agent：只读写工作区文件，不执行任何命令' : '编程 agent：读写文件并按白名单执行命令'}>
+              {profile === 'office' ? '办公' : '编程'}
             </span>
+            {agentMode && (
+              <button type="button" className={`strip-chip ${planOnly ? 'plan' : approvedPlan ? 'accent' : ''}`} onClick={() => { if (!sending) { const next = !planOnly; setPlanOnly(next); try { localStorage.setItem('tianshu.agentPlanOnly', next ? '1' : '0') } catch { /* 忽略存储失败 */ } } }} title={planOnly ? '只读计划态：写盘与命令在执行器就被拒，只准写那一份计划文件' : '点击切到只读计划：先看再给计划，这一步不会改文件'}>
+                {planOnly ? '只读计划 · 不会改文件' : approvedPlan ? '按已批准的计划' : '写入需确认'}
+              </button>
+            )}
+            {goal && (
+              <span className={`strip-chip ${goal.state === 'active' && !goalSuspended ? 'accent' : goal.state === 'blocked' || goalSuspended ? 'warn' : ''}`} title={goalSuspended ? '这一轮是只读计划：不消耗目标轮次与 token，也不自动续跑。计划批准后照常推进。' : goal.objective}>
+                <Target />目标 {goal.turns.used}{goal.turns.limit ? `/${goal.turns.limit}` : ''} 轮{goalSuspended ? ' · 本轮不推进' : ''}
+              </span>
+            )}
+            {subtasks.some(item => item.status === 'running') && (
+              <span className="strip-chip accent" title="子任务在跑。推理是一次一份，多个子体排队是正常现象">
+                <Bot />{subtasks.filter(item => item.status === 'running').length} 个子任务
+              </span>
+            )}
             <span className="grow" />
+            {boundModel.length === 0 && loaded.length > 1 ? (
+              <select
+                className="strip-chip"
+                data-guide="chat-model"
+                value={chosenModel}
+                onChange={e => setChosenModel(e.target.value)}
+                aria-label="从已启动的模型里选一份"
+                title={`本机同时驻留了 ${loaded.length} 份模型，先指定这个会话用哪一份`}
+              >
+                <option value="">选择已启动的模型…</option>
+                {loaded.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+            ) : (
+              <button type="button" className={`strip-chip ${boundModel ? 'locked' : 'warn'}`} data-guide="chat-model" onClick={event => onOpenModels(event.currentTarget)} title={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}>
+                <Lock />{chipLabel}
+              </button>
+            )}
             <span className="note">{input.length} / 8192</span>
             <button className="send-btn" disabled={!canSend} onClick={() => void send()} aria-label="发送"><ArrowUp /></button>
           </div>
@@ -1398,7 +1562,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             工作区只读：任何写回仍然只能走 agent 的写工具与确认。 */}
         <div className="ws-switch" role="tablist" aria-label="右栏视图">
           <button role="tab" aria-selected={rightView === 'overview'} className={rightView === 'overview' ? 'on' : ''} onClick={() => changeRightView('overview')}><Bot />概览</button>
-          <button role="tab" aria-selected={rightView === 'workspace'} className={rightView === 'workspace' ? 'on' : ''} onClick={() => changeRightView('workspace')} data-tour="chat-workspace"><FolderTree />工作区</button>
+          <button role="tab" aria-selected={rightView === 'workspace'} className={rightView === 'workspace' ? 'on' : ''} onClick={() => changeRightView('workspace')} data-guide="chat-workspace"><FolderTree />工作区</button>
           <span className="grow" />
           <button className="btn ghost icon sm" title="收起右栏" aria-label="收起右栏" onClick={closeInspector}><PanelRightClose /></button>
         </div>
@@ -1623,6 +1787,36 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         </div>
       </aside>
       )}
+
+      {sessionMenu && (() => {
+        const target = sessions.find(session => session.id === sessionMenu.id)
+        if (!target) return null
+        return createPortal(
+          <div
+            ref={sessionMenuRef}
+            className={`session-menu${sessionMenu.above ? ' above' : ''}`}
+            style={{ left: sessionMenu.left, top: sessionMenu.top }}
+            role="menu"
+            aria-label="会话操作"
+          >
+            <button type="button" role="menuitem" onClick={() => { setSessionMenu(null); void togglePin(target) }}>
+              <Pin />{target.pinned ? '取消置顶' : '置顶'}
+            </button>
+            <button type="button" role="menuitem" onClick={() => { setSessionMenu(null); void setSessionArchived(target, !target.archived) }}>
+              {target.archived ? <ArchiveRestore /> : <Archive />}{target.archived ? '取消归档' : '归档'}
+            </button>
+            <button type="button" role="menuitem" onClick={() => { setSessionMenu(null); startRename(target) }}>
+              <Pencil />重命名
+            </button>
+            <div className="session-menu-sep" />
+            <button type="button" role="menuitem" className="danger"
+              onClick={() => { setSessionMenu(null); void deleteSession(target.id) }}>
+              <Trash2 />删除会话
+            </button>
+          </div>,
+          document.body,
+        )
+      })()}
 
       <ConfirmDialog request={confirm} onDecide={decide} />
     </div>

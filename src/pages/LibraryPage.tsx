@@ -204,7 +204,7 @@ export function LibraryPage({ hardware, onHardware, jobs, toast }: {
 
       <div className="toolbar">
         <div className="segmented" role="tablist" aria-label="模型列表范围">
-          <button role="tab" aria-selected={mode === 'recommend'} data-tour="library-recommend-tab" className={mode === 'recommend' ? 'active' : ''} onClick={() => setMode('recommend')}>推荐</button>
+          <button role="tab" aria-selected={mode === 'recommend'} data-guide="library-recommend-tab" className={mode === 'recommend' ? 'active' : ''} onClick={() => setMode('recommend')}>推荐</button>
           <button role="tab" aria-selected={mode === 'all'} className={mode === 'all' ? 'active' : ''} onClick={() => setMode('all')}>全部</button>
         </div>
         {mode === 'all' && (
@@ -246,7 +246,7 @@ export function LibraryPage({ hardware, onHardware, jobs, toast }: {
             const chip = fitChip(fit)
             const ratio = fit ? Math.min(1, fit.requiredGb / Math.max(fit.budgetGb, 0.01)) : 0
             return (
-              <article className="model-card" key={rec.model.key} data-tour={index === 0 ? 'library-first' : undefined}>
+              <article className="model-card" key={rec.model.key} data-guide={index === 0 ? 'library-first' : undefined}>
                 <div className="model-top">
                   <div className="model-avatar" aria-hidden>{avatarText(rec.model)}</div>
                   <div className="model-title">

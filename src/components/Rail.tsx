@@ -21,7 +21,7 @@ function NavItem({ item, active, collapsed, badge, onClick }: {
   active: boolean
   collapsed: boolean
   badge?: ReactNode
-  onClick: () => void
+  onClick: (origin: HTMLElement) => void
 }) {
   const Icon = item.icon
   return (
@@ -29,11 +29,11 @@ function NavItem({ item, active, collapsed, badge, onClick }: {
       type="button"
       className={`nav-item ${active ? 'active' : ''}`}
       data-nav={item.key}
-      onClick={onClick}
+      onClick={event => onClick(event.currentTarget)}
       aria-current={active ? 'page' : undefined}
       title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
-      data-tour={`nav-${item.key}`}
+      data-guide={`nav-${item.key}`}
     >
       <Icon className="nav-icon" />
       {!collapsed && <span>{item.label}</span>}
@@ -46,12 +46,12 @@ function NavItem({ item, active, collapsed, badge, onClick }: {
   )
 }
 
-export function Rail({ page, onNavigate, runningDownloads, backend, onTour, collapsed, onToggle }: {
+export function Rail({ page, onNavigate, runningDownloads, backend, onGuide, collapsed, onToggle }: {
   page: PageKey
-  onNavigate: (page: PageKey) => void
+  onNavigate: (page: PageKey, origin?: HTMLElement) => void
   runningDownloads: number
   backend: string
-  onTour: () => void
+  onGuide: () => void
   /** 折叠成图标条。**没有拖拽调宽的边框**：宽度只有展开/折叠两档，不做连续调节。 */
   collapsed: boolean
   onToggle: () => void
@@ -84,7 +84,7 @@ export function Rail({ page, onNavigate, runningDownloads, backend, onTour, coll
             active={page === item.key}
             collapsed={collapsed}
             badge={item.key === 'downloads' ? badge : undefined}
-            onClick={() => onNavigate(item.key)}
+            onClick={origin => onNavigate(item.key, origin)}
           />
         ))}
       </nav>
@@ -94,7 +94,7 @@ export function Rail({ page, onNavigate, runningDownloads, backend, onTour, coll
           item={settingsItem}
           active={page === settingsItem.key}
           collapsed={collapsed}
-          onClick={() => onNavigate(settingsItem.key)}
+          onClick={origin => onNavigate(settingsItem.key, origin)}
         />
       </nav>
       {!collapsed && (
@@ -109,9 +109,9 @@ export function Rail({ page, onNavigate, runningDownloads, backend, onTour, coll
             v{shownVersion}{versionMismatch ? ' !' : ''}
           </span>
         )}
-        <button type="button" className="rail-tour" onClick={onTour} title="上手指引" aria-label="打开上手指引">
+        <button type="button" className="rail-tour" onClick={onGuide} title="上手清单" aria-label="打开上手清单">
           <Compass />
-          {!collapsed && <span>指引</span>}
+          {!collapsed && <span>上手</span>}
         </button>
         {!collapsed && <span>本地</span>}
       </div>

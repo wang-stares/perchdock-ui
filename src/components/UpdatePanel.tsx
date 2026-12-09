@@ -232,7 +232,7 @@ export function useUpdateDownload(onMessage?: (text: string) => void) {
 function portableMessage(prepError: string, deltaError: string | undefined, version: string) {
   return (prepError || '当前是绿色包（免安装版），不能用安装包覆盖升级。')
     + (deltaError ? ` 增量升级也没能用上：${deltaError}` : ' 增量升级也没能用上。')
-    + ` 请下载绿色包 Tianshu-${version}-win64.zip，退出应用后解压覆盖到程序所在目录；`
+    + ` 请下载绿色包 PerchDock-${version}-win64.zip，退出应用后解压覆盖到程序所在目录；`
     + '或运行已下好的安装包，改用安装版（之后可以应用内升级）。'
 }
 

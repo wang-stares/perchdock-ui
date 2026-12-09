@@ -4,18 +4,19 @@ import { TitleBar } from './components/TitleBar'
 import { Rail } from './components/Rail'
 import { SplashScreen } from './components/SplashScreen'
 import type { LaunchPhase } from './components/SplashScreen'
-import { Onboarding } from './components/Onboarding'
+import { Guide } from './components/Guide'
 import { UpdateBanner } from './components/UpdatePanel'
-import { hasSeenOnboarding, markOnboardingSeen } from './onboarding'
+import { loadGuidePrefs, saveGuidePrefs } from './onboarding'
 import { LIFT, useSurfaces } from './motion/surface'
 import { motionOn, setMotionEnabled, transitionMode } from './motion/toggle'
 import { PageStage, usePageSwap } from './motion/page'
+import { rectOf, type MorphRect } from './motion/sweep'
 import { LibraryPage } from './pages/LibraryPage'
 import { ModelsPage } from './pages/ModelsPage'
 import { ChatPage } from './pages/ChatPage'
 import { DownloadsPage } from './pages/DownloadsPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { pageKeys, type AgentProfileId, type AppSettings, type DownloadJob, type HardwareProfile, type PageKey, type UpdateCheck } from './types'
+import { pageKeys, type AgentProfileId, type AppSettings, type ChatModels, type DownloadJob, type HardwareProfile, type PageKey, type UpdateCheck } from './types'
 import { tintSolids } from './theme/tint'
 import { onAccent } from './theme/accent'
 
@@ -31,8 +32,14 @@ function loadSettings(): AppSettings {
   } catch { return defaultSettings }
 }
 
-/** 主舞台的页面顺序：镜头按它在轨道上的先后决定往哪边走。 */
-const mainOrder = (key: string) => pageKeys.indexOf(key as PageKey)
+/** 点击原点：优先用真正被点的元素；定时器/引导没有元素时退回目标页的导航按钮。 */
+function resolveOrigin(next: PageKey, origin?: HTMLElement | MorphRect | null): MorphRect | null {
+  if (origin && !(origin instanceof HTMLElement)) return origin
+  return rectOf(
+    origin instanceof HTMLElement ? origin : document.querySelector<HTMLElement>(`[data-nav="${next}"]`),
+    { relativeTo: document.querySelector<HTMLElement>('.main') },
+  )
+}
 
 const pageLabels: Record<PageKey, string> = {
   library: '模型库',
@@ -97,7 +104,7 @@ export function App() {
     return resolveStartupPage(loadSettings().startupPage)
   })
   // 主舞台：一次只挂一页；换页只给新页的内容播一次短促入场，不搬动卡片本身。
-  const { page, seq, dir, instant, go, jump, target } = usePageSwap(bootPage, mainOrder)
+  const { page, seq, dir, instant, origin, go, jump, target } = usePageSwap(bootPage)
   const [settings, setSettings] = useState<AppSettings>(loadSettings)
   const [pageAnnouncement, setPageAnnouncement] = useState('')
   // 主题结算：system 跟系统偏好，scheduled 按本地时间；界面与原生标题栏都读这一个值。
@@ -122,7 +129,15 @@ export function App() {
   const [bootAttempt, setBootAttempt] = useState(0)
   const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('connect')
   const [splashDone, setSplashDone] = useState(false)
-  const [tourOpen, setTourOpen] = useState(false)
+  // 上手清单：不再是一次性全屏引导，而是一张随时可收起的任务卡；四项完成状态由真实使用推导。
+  const [guideOpen, setGuideOpen] = useState(false)
+  // 侧栏 / 设置入口每点一次就递增：让已经收成圆钮的清单重新展开，而不是只亮一下。
+  const [guideExpand, setGuideExpand] = useState(0)
+  const [chatModels, setChatModels] = useState<ChatModels | null>(null)
+  const [guideChatStarted, setGuideChatStarted] = useState(false)
+  const [guideWorkspaceSeen, setGuideWorkspaceSeen] = useState<boolean>(() => {
+    try { return localStorage.getItem('perchdock.guide.workspace') === '1' } catch { return false }
+  })
   const [updateCheck, setUpdateCheck] = useState<UpdateCheck | null>(null)
   const [settingsJump, setSettingsJump] = useState<{ section: 'update' | 'updates'; id: number } | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -157,14 +172,16 @@ export function App() {
   useLayoutEffect(() => { setMotionEnabled(motion) }, [motion])
 
   // 只有用户主动换页才记「上次页面」；判断用引擎的目标页，不读闭包里的 page（定时器与引导会拿着旧的 goPage 调它）。
-  const goPage = useCallback((next: PageKey) => {
+  // 第二个参数是点击原点：导航按钮把自己交出来，新页就从那颗按钮长出来。主舞台默认总是「长出来」，
+  // 没有浏览器后退语义；真要缩回去时由调用方显式传 direction=-1。
+  const goPage = useCallback((next: PageKey, origin?: HTMLElement | MorphRect | null, direction: 1 | -1 = 1) => {
     if (next === target()) return
-    go(next)
+    go(next, resolveOrigin(next, origin), direction)
     try { localStorage.setItem('perchdock.lastPage', next) } catch { /* 隐私模式忽略 */ }
   }, [target, go])
 
-  const openLibrary = useCallback(() => goPage('library'), [goPage])
-  const openModels = useCallback(() => goPage('models'), [goPage])
+  const openLibrary = useCallback((origin?: HTMLElement | null) => goPage('library', origin), [goPage])
+  const openModels = useCallback((origin?: HTMLElement | null) => goPage('models', origin), [goPage])
 
   function setAgent(next: AgentProfileId) {
     if (next === agent) return
@@ -229,6 +246,31 @@ export function App() {
     const interval = window.setInterval(() => { void refreshDownloads() }, 2200)
     return () => window.clearInterval(interval)
   }, [])
+
+  // 有下载完成时模型清单会变：只在「完成数」变化时重读一次，不跟着 2.2 秒的进度轮询打后端。
+  // 换页与重新打开清单时也补读一次：首次启动时后端可能还没探测完，不能把 0 当成最终答案。
+  const completedDownloads = useMemo(() => jobs.filter(job => job.state === 1).length, [jobs])
+  useEffect(() => {
+    if (!ready) return
+    let alive = true
+    void api.chatModels()
+      .then(models => { if (alive) setChatModels(models) })
+      .catch(() => { /* 内核可能还在启动，下一次轮询会补上 */ })
+    return () => { alive = false }
+  }, [ready, completedDownloads, page, guideOpen])
+
+  // 回访用户：会话里已经有消息，「发第一条消息」这项就不必从零算。
+  useEffect(() => {
+    if (!ready) return
+    let alive = true
+    void api.sessions(agent)
+      .then(result => {
+        if (!alive) return
+        if (result.sessions.some(session => (session.turns?.length ?? 0) > 0)) setGuideChatStarted(true)
+      })
+      .catch(() => { /* 读不到就按未完成算，不影响使用 */ })
+    return () => { alive = false }
+  }, [ready, agent])
 
   // Ctrl+, 打开设置（Esc 返回由设置页自己处理）；不拦截输入框里的普通按键。
   useEffect(() => {
@@ -363,13 +405,17 @@ export function App() {
           const blob = await api.fontBlob(target)
           if (cancelled) return
           objectUrl = URL.createObjectURL(blob)
-          face = new FontFace('TianshuSelectedFont', `url("${objectUrl}")`)
+          face = new FontFace('PerchDockSelectedFont', `url("${objectUrl}")`)
           await face.load()
           if (cancelled) return
           document.fonts.add(face)
-          root.style.setProperty('--chat-font', `"TianshuSelectedFont", ${misans}`)
+          root.style.setProperty('--chat-font', `"PerchDockSelectedFont", ${misans}`)
         } catch {
-          if (!cancelled) root.style.setProperty('--chat-font', fallback)
+          if (!cancelled) {
+            root.style.setProperty('--chat-font', fallback)
+            // 下载成功但字体没能注册：不能静默回退，字体库页面要能告诉用户并给重试入口。
+            window.dispatchEvent(new CustomEvent('perchdock:font-failed', { detail: { id: target } }))
+          }
         }
       })()
     }
@@ -459,21 +505,30 @@ export function App() {
     return () => { alive = false }
   }, [ready, updateCheck, settings.autoCheckUpdate, settings.autoDownloadUpdate])
 
+  // 只自动出现一次：点过「不再显示」或已经看过就不再弹。侧栏入口始终可手动打开。
   useEffect(() => {
-    if (!ready || !splashDone || hasSeenOnboarding()) return
-    const timer = window.setTimeout(() => setTourOpen(true), 360)
+    if (!ready || !splashDone) return
+    const prefs = loadGuidePrefs()
+    if (prefs.seen || prefs.hidden) return
+    saveGuidePrefs({ seen: true })
+    const timer = window.setTimeout(() => setGuideOpen(true), 420)
     return () => window.clearTimeout(timer)
   }, [ready, splashDone])
 
   const finishSplash = useCallback(() => setSplashDone(true), [])
   const retryBoot = useCallback(() => setBootAttempt(value => value + 1), [])
-  const replayTour = useCallback(() => setTourOpen(true), [])
-  const closeTour = useCallback((completed: boolean, next?: PageKey) => {
-    setTourOpen(false)
-    markOnboardingSeen()
-    if (next) goPage(next)
-    else if (completed) goPage('library')
-  }, [goPage])
+  const openGuide = useCallback(() => {
+    // 侧栏 / 设置入口要的是完整清单，不能只留一颗圆钮。
+    saveGuidePrefs({ collapsed: false })
+    setGuideExpand(value => value + 1)
+    setGuideOpen(true)
+  }, [])
+  const closeGuide = useCallback(() => setGuideOpen(false), [])
+  const markGuideChat = useCallback(() => setGuideChatStarted(true), [])
+  const markGuideWorkspace = useCallback(() => {
+    setGuideWorkspaceSeen(true)
+    try { localStorage.setItem('perchdock.guide.workspace', '1') } catch { /* 隐私模式忽略 */ }
+  }, [])
 
   const snoozeUpdate = useCallback((check: UpdateCheck, hours: number) => {
     try {
@@ -525,16 +580,18 @@ export function App() {
             announce={settings.announceChanges}
             onOpenLibrary={openLibrary}
             onOpenModels={openModels}
+            onGuideChat={markGuideChat}
+            onGuideWorkspace={markGuideWorkspace}
           />
         )
       case 'library':
         return <LibraryPage hardware={hardware} onHardware={() => { /* popover handled inside page */ }} jobs={jobs} toast={toast} />
       case 'models':
-        return <ModelsPage toast={toast} onOpenChat={() => goPage('chat')} onOpenLibrary={() => goPage('library')} />
+        return <ModelsPage toast={toast} onOpenChat={origin => goPage('chat', origin)} onOpenLibrary={openLibrary} />
       case 'downloads':
-        return <DownloadsPage jobs={jobs} refresh={() => void refreshDownloads()} toast={toast} onOpenLibrary={() => goPage('library')} />
+        return <DownloadsPage jobs={jobs} refresh={() => void refreshDownloads()} toast={toast} onOpenLibrary={openLibrary} />
       case 'settings':
-        return <SettingsPage settings={settings} onChange={patch => setSettings(prev => ({ ...prev, ...patch }))} onReset={adoptSettings} hardware={hardware} onReplayTour={replayTour} jumpTo={settingsJump} onJumpHandled={() => setSettingsJump(null)} />
+        return <SettingsPage settings={settings} onChange={patch => setSettings(prev => ({ ...prev, ...patch }))} onReset={adoptSettings} hardware={hardware} onOpenGuide={openGuide} jumpTo={settingsJump} onJumpHandled={() => setSettingsJump(null)} />
     }
   }
 
@@ -547,10 +604,10 @@ export function App() {
       <TitleBar page={page} agent={agent} onAgent={setAgent} />
       {ready && (
         <div className={`workspace ${railCollapsed ? 'rail-collapsed' : ''}`}>
-          <Rail page={page} onNavigate={goPage} runningDownloads={running} backend={backend} onTour={replayTour}
+          <Rail page={page} onNavigate={goPage} runningDownloads={running} backend={backend} onGuide={openGuide}
             collapsed={railCollapsed} onToggle={() => setRailCollapsed(v => !v)} />
           <main className="main shot-stage" id="main-content" tabIndex={-1}>
-            <PageStage page={page} seq={seq} dir={dir} instant={instant} mode={settings.pageTransition}>
+            <PageStage page={page} seq={seq} dir={dir} instant={instant} origin={origin} mode={settings.pageTransition}>
               {renderPage(page)}
             </PageStage>
           </main>
@@ -576,8 +633,21 @@ export function App() {
         onEnableQuitInstall={enableQuitInstall}
         autoInstallOnQuit={settings.autoInstallOnQuit}
       />
-      {ready && splashDone && tourOpen && (
-        <Onboarding jobs={jobs} onNavigate={goPage} onClose={closeTour} />
+      {ready && splashDone && guideOpen && (
+        <Guide
+          signals={{
+            models: chatModels?.models.length ?? 0,
+            loaded: chatModels?.loaded.length ?? 0,
+            backend: chatModels?.backend ?? '',
+            completedDownloads,
+            downloading: running,
+            chatStarted: guideChatStarted,
+            workspaceSeen: guideWorkspaceSeen,
+          }}
+          onNavigate={goPage}
+          onClose={closeGuide}
+          expandToken={guideExpand}
+        />
       )}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pageAnnouncement}</div>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{settings.announceChanges ? toastText : ''}</div>

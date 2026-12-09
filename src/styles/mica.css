@@ -93,3 +93,9 @@ html, body, #root { background: transparent; }
 /* 壁纸模糊类下让壁纸自己的颜色说话，蓝光只留一点空气感。 */
 :is([data-material="acrylic"], [data-material="blur"]) .ambient i { opacity: .10; }
 [data-theme="dark"]:is([data-material="acrylic"], [data-material="blur"]) .ambient i { opacity: .08; }
+
+/* 纯色材质背景不透明，backdrop-filter 只会多做一次离屏采样；换页/折叠时大面板会被逐帧重算。 */
+[data-material="solid"] .rail,
+[data-material="solid"] .chat-panel,
+[data-material="solid"] .popover,
+[data-material="solid"] .toast { backdrop-filter: none; }

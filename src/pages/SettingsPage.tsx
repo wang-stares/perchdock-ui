@@ -21,9 +21,12 @@ import { defaultTintStrength, tintPresets, tintSolids, tintSwatchGroups } from '
 import { accentPresets, onAccent } from '../theme/accent'
 import { appearancePresets, defaultAppearance, exportAppearance, parseAppearance } from '../theme/presets'
 import { LayeredStage } from '../motion/page'
+import { rectOf, type MorphRect } from '../motion/sweep'
 
 type SettingsGroupId = 'appearance' | 'accessibility' | 'startup' | 'inference' | 'storage' | 'agent' | 'chat' | 'fonts' | 'update' | 'diagnostics' | 'about'
 type SettingsSection = SettingsGroupId | 'about' | 'updates'
+/** 根页的五个一级分类：按「用户想改什么」分组，而不是按功能模块分组。 */
+type SettingsModuleId = 'look' | 'behavior' | 'model' | 'data' | 'maintenance'
 
 const sectionMeta: Record<SettingsSection, { eyebrow: string; title: string; description: string }> = {
   appearance: {
@@ -79,7 +82,7 @@ const sectionMeta: Record<SettingsSection, { eyebrow: string; title: string; des
   about: {
     eyebrow: 'About',
     title: '关于栖坞',
-    description: '版本信息、应用框架、设计规范与上手指引。',
+    description: '版本信息、应用框架、设计规范与上手清单。',
   },
   updates: {
     eyebrow: 'Release notes',
@@ -138,6 +141,65 @@ const sectionBlocks: Record<SettingsSection, BlockId[]> = {
   about: ['about-info'],
   updates: [],
 }
+
+/** 一级分类表：根页的五个分组、搜索命中的分类标签都从这里来，改一处就够。 */
+const moduleMeta: Record<SettingsModuleId, {
+  eyebrow: string
+  title: string
+  description: string
+  sections: SettingsSection[]
+  icon: (props: { size?: number }) => ReactElement
+}> = {
+  look: {
+    eyebrow: 'Look & reading',
+    title: '外观与阅读',
+    description: '主题、色板、窗口材质与字号，字体库和无障碍阅读；决定界面看起来怎样、读起来累不累。',
+    sections: ['appearance', 'fonts', 'accessibility'],
+    icon: ThemeIcon,
+  },
+  behavior: {
+    eyebrow: 'Startup & interaction',
+    title: '启动与交互',
+    description: '启动页、窗口行为与登录自启，以及对话输入和默认 Agent 形态。',
+    sections: ['startup', 'chat'],
+    icon: StartupIcon,
+  },
+  model: {
+    eyebrow: 'Models & agents',
+    title: '模型与 Agent',
+    description: '推理后端、显卡加速、模型来源，以及 Agent 的联网授权与本机记忆。',
+    sections: ['inference', 'agent'],
+    icon: ModelIcon,
+  },
+  data: {
+    eyebrow: 'Storage & downloads',
+    title: '数据与存储',
+    description: '数据与模型目录、磁盘占用、更新缓存与日志清理，以及下载并发、限速和完成通知。',
+    sections: ['storage'],
+    icon: StorageIcon,
+  },
+  maintenance: {
+    eyebrow: 'Updates & about',
+    title: '更新与关于',
+    description: '自动更新、版本公告、日志诊断、许可与上手清单；出问题时先来这里。',
+    sections: ['update', 'updates', 'diagnostics', 'about'],
+    icon: UpdateIcon,
+  },
+}
+
+const moduleOrder: SettingsModuleId[] = ['look', 'behavior', 'model', 'data', 'maintenance']
+
+/** 分区属于哪个一级分类：详情页返回文案、搜索命中的分类标签都用它。 */
+const moduleOf = (section: SettingsSection): SettingsModuleId =>
+  moduleOrder.find(id => moduleMeta[id].sections.includes(section)) ?? 'maintenance'
+
+/** 导航栈的一帧：根页 section 为 null，否则是某个分区详情页。中间不再有「模块页」这一层。 */
+type SettingsFrame = { section: SettingsSection | null }
+
+const ROOT_FRAME: SettingsFrame = { section: null }
+
+/** 一帧的标识，同时是这一层入口行的 data-settings-group 值与返回时的焦点目标。 */
+const frameKey = (frame: SettingsFrame) => (frame.section ? `section:${frame.section}` : 'home')
 
 /** 小节标题：`card` 是整张卡片的标题，`group` 是长卡片内部的分段标题；id 供本页目录跳转。 */
 function BlockTitle({ id, hint, level = 'card' }: { id: BlockId; hint?: string; level?: 'card' | 'group' }) {
@@ -231,22 +293,25 @@ function Toggle({ checked, label, describedBy, onChange, disabled = false }: {
   )
 }
 
-function SectionHeader({ section, onBack, headingRef }: {
-  section: SettingsSection
+/** 分区详情页的页头：返回按钮写明回到哪个一级分类，标题可聚焦供读屏播报。 */
+function DetailHeader({ eyebrow, title, description, backLabel, onBack, headingRef }: {
+  eyebrow: string
+  title: string
+  description: string
+  backLabel: string
   onBack: () => void
   headingRef: RefObject<HTMLHeadingElement | null>
 }) {
-  const meta = sectionMeta[section]
   return (
     <>
       <button type="button" className="settings-back" onClick={onBack}>
-        <ArrowLeft aria-hidden />返回设置
+        <ArrowLeft aria-hidden />{backLabel}
       </button>
       <div className="page-head settings-detail-head">
         <div className="page-head-copy">
-          <div className="eyebrow">{meta.eyebrow}</div>
-          <h1 className="page-title" ref={headingRef} tabIndex={-1} aria-describedby="settings-section-desc">{meta.title}</h1>
-          <p className="page-sub" id="settings-section-desc">{meta.description}</p>
+          <div className="eyebrow">{eyebrow}</div>
+          <h1 className="page-title" ref={headingRef} tabIndex={-1} aria-describedby="settings-section-desc">{title}</h1>
+          <p className="page-sub" id="settings-section-desc">{description}</p>
         </div>
       </div>
     </>
@@ -327,7 +392,7 @@ function AutostartSettings() {
       <div className="setting-row">
         <div className="setting-copy">
           <div className="setting-name">注册的客户端</div>
-          <div className="setting-desc">只注册安装版 Tianshu.exe；开发时单独启动的内核不会写启动项。</div>
+          <div className="setting-desc">只注册安装版 PerchDock.exe；开发时单独启动的内核不会写启动项。</div>
         </div>
         <code className="settings-path">{state?.registeredPath || state?.appPath || '正在读取…'}</code>
       </div>
@@ -1712,7 +1777,7 @@ function SourcesSettings({ onStateChange }: { onStateChange: (state: ModelSource
           </div>
 
           <div className="settings-callout">
-            OpenCSG 开启但未配置 Token 时，只保留开关状态，不参与模型库请求与下载；Token 写入 <code>%APPDATA%\ModelDock\sources.json</code>，不写进仓库，也不会通过设置接口回传至界面。
+            OpenCSG 开启但未配置 Token 时，只保留开关状态，不参与模型库请求与下载；Token 写入 <code>%APPDATA%\PerchDock\sources.json</code>，不写进仓库，也不会通过设置接口回传至界面。
           </div>
         </section>
       )}
@@ -1920,7 +1985,7 @@ function StorageSettings({ settings, onChange, onReset }: {
             <div className="setting-desc">会话、界面偏好、日志与默认模型目录都在这里；模型可以单独换到别的盘。</div>
           </div>
           <div className="settings-row-end">
-            <code className="settings-path">{overview?.dataRoot || '%APPDATA%\\ModelDock'}</code>
+            <code className="settings-path">{overview?.dataRoot || '%APPDATA%\\PerchDock'}</code>
             <button type="button" className="btn ghost sm" onClick={() => void reveal('data')}><FolderOpen />打开</button>
           </div>
         </div>
@@ -1939,7 +2004,7 @@ function StorageSettings({ settings, onChange, onReset }: {
               className="settings-input"
               value={path}
               onChange={e => setPath(e.target.value)}
-              placeholder={directory?.default || '%APPDATA%\\ModelDock\\models'}
+              placeholder={directory?.default || '%APPDATA%\\PerchDock\\models'}
               aria-label="模型下载目录"
               spellCheck={false}
             />
@@ -1968,7 +2033,7 @@ function StorageSettings({ settings, onChange, onReset }: {
             <div className="setting-desc">更新日志、内置推理日志与审计日志；清空只删 <code>*.log</code>。</div>
           </div>
           <div className="settings-row-end">
-            <code className="settings-path">{overview?.logsDirectory || '%APPDATA%\\ModelDock\\logs'}</code>
+            <code className="settings-path">{overview?.logsDirectory || '%APPDATA%\\PerchDock\\logs'}</code>
             <button type="button" className="btn ghost sm" onClick={() => void reveal('logs')}><FolderOpen />打开</button>
           </div>
         </div>
@@ -1999,7 +2064,7 @@ function StorageSettings({ settings, onChange, onReset }: {
             <div className="setting-desc">安装包和增量包先落在这里，校验通过后才执行安装。</div>
           </div>
           <div className="settings-row-end">
-            <code className="settings-path">{overview?.updatesDirectory || '%APPDATA%\\ModelDock\\updates'}</code>
+            <code className="settings-path">{overview?.updatesDirectory || '%APPDATA%\\PerchDock\\updates'}</code>
             <button type="button" className="btn ghost sm" onClick={() => void reveal('updates')}><FolderOpen />打开</button>
           </div>
         </div>
@@ -2021,11 +2086,11 @@ function StorageSettings({ settings, onChange, onReset }: {
             <RotateCcw />{busy === 'reset' ? '恢复中…' : '恢复默认'}
           </button>
         </div>
-        <div className="settings-callout">恢复默认会重写 <code>%APPDATA%\ModelDock</code> 下的偏好文件；不会改版本、不会触发更新。</div>
+        <div className="settings-callout">恢复默认会重写 <code>%APPDATA%\PerchDock</code> 下的偏好文件；不会改版本、不会触发更新。</div>
       </section>
 
       <p className="settings-note">
-        填绝对路径后保存，例如 <code>D:\Models\ModelDock</code>。已有模型不会自动搬迁；下载进行中不能切换目录。
+        填绝对路径后保存，例如 <code>D:\Models\PerchDock</code>。已有模型不会自动搬迁；下载进行中不能切换目录。
         旧目录里的文件仍留在原处，需要时手动移动过来再回到「我的模型」刷新。
       </p>
     </>
@@ -2228,7 +2293,7 @@ function DiagnosticSettings({ settings, onChange }: {
             <div className="setting-desc">系统事件写 <code>logs/app</code>，对话与工具调用写 <code>logs/chat</code>；按会话分文件，便于定位。</div>
           </div>
           <div className="settings-row-end">
-            <code className="settings-path">{status?.directory || '%APPDATA%\\ModelDock\\logs'}</code>
+            <code className="settings-path">{status?.directory || '%APPDATA%\\PerchDock\\logs'}</code>
             <button type="button" className="btn ghost sm" onClick={() => void reveal()}><FolderOpen />打开</button>
           </div>
         </div>
@@ -2335,7 +2400,7 @@ function AgentSettings({ settings, onChange }: {
         <div className="sources-head" id="settings-block-agent-memory">
           <div>
             <div className="setting-name">本机记忆</div>
-            <div className="setting-desc">当前工作目录：<code>{memory?.workspace || '%APPDATA%\\ModelDock\\workspace'}</code></div>
+            <div className="setting-desc">当前工作目录：<code>{memory?.workspace || '%APPDATA%\\PerchDock\\workspace'}</code></div>
           </div>
           <span className="chip">{sessions} 份会话记忆</span>
         </div>
@@ -2370,7 +2435,7 @@ function formatClock(value: string) {
 function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
-  onOpenReleaseNotes: () => void
+  onOpenReleaseNotes: (origin?: HTMLElement) => void
 }) {
   const [check, setCheck] = useState<UpdateCheck | null>(null)
   const [checking, setChecking] = useState(false)
@@ -2615,7 +2680,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
             <div className="setting-name"><Megaphone aria-hidden size={14} /> 版本更新公告</div>
             <div className="setting-desc">查看本版修复说明与历史版本记录。公告随安装包离线保存，不依赖联网加载。</div>
           </div>
-          <button type="button" className="btn ghost sm" onClick={onOpenReleaseNotes}>
+          <button type="button" className="btn ghost sm" onClick={event => onOpenReleaseNotes(event.currentTarget)}>
             查看公告<ChevronRight aria-hidden size={14} />
           </button>
         </div>
@@ -2876,7 +2941,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
 
 /* ── 关于与公告 ─────────────────────────────────────────────────────── */
 
-function AboutSettings({ onReplayTour }: { onReplayTour: () => void }) {
+function AboutSettings({ onOpenGuide }: { onOpenGuide: () => void }) {
   return (
     <section className="settings-card settings-detail-card">
       <div className="about-hero" id="settings-block-about-info">
@@ -2893,13 +2958,13 @@ function AboutSettings({ onReplayTour }: { onReplayTour: () => void }) {
         <div className="about-fact"><span>数据存储</span><strong>模型、会话与偏好均保存在本机</strong></div>
         <div className="about-fact"><span>前端许可</span><strong>公开库 perchdock-ui；许可见仓库 LICENSE</strong></div>
         <div className="about-fact">
-          <span>上手指引</span>
+          <span>上手清单</span>
           <span>
-            <button type="button" className="btn ghost sm" onClick={onReplayTour}><Compass />重新查看</button>
+            <button type="button" className="btn ghost sm" onClick={onOpenGuide}><Compass />打开清单</button>
           </span>
         </div>
       </div>
-      <p className="about-note">启动页与启动动画于 v3.5.0 加入；首次启动将播放六步上手指引（欢迎、四个功能入口与收尾），之后可从此页重新查看。</p>
+      <p className="about-note">启动页与启动动画于 v3.5.0 加入；首次启动会出现四步上手清单（选模型、下载、对话、工作区），按真实使用自动打勾，之后可从此页或侧栏重新打开。</p>
     </section>
   )
 }
@@ -3009,7 +3074,7 @@ function UpdateSettings({ channel }: { channel: 'stable' | 'beta' }) {
                   <div className="release-overview-block">
                     <h4>外观与数据</h4>
                     <ul>
-                      <li>启动页、六步上手指引与侧栏重播入口</li>
+                      <li>启动页、上手清单与侧栏入口</li>
                       <li>Miuix 设计规范，浅色 / 深色 / 跟随系统</li>
                       <li>亚克力 / 云母 / 纯色材质与强调色</li>
                       <li>关闭主窗口收进系统托盘，左键恢复、右键菜单退出</li>
@@ -3121,70 +3186,105 @@ const searchIndex: SearchEntry[] = [
   { section: 'diagnostics', group: '日志与诊断', title: '开启本地诊断日志', keywords: '日志 诊断 log 开启 关闭 实时 留存' },
   { section: 'diagnostics', group: '日志与诊断', title: '按天数或按总量保留', keywords: '日志 保留 天数 总大小 清理 自动删除' },
   { section: 'diagnostics', group: '日志与诊断', title: '日志占用与预览', keywords: '日志 占用 大小 文件 预览 最近 复制 清空' },
-  { section: 'about', group: '关于', title: '关于栖坞', keywords: '关于 版本 框架 许可 上手指引' },
+  { section: 'about', group: '关于', title: '关于栖坞', keywords: '关于 版本 框架 许可 上手清单 上手指引' },
   { section: 'updates', group: '更新与公告', title: '版本更新公告', keywords: '版本 更新 公告 release notes 历史 本版 修复说明 更新说明' },
 ]
 
-export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTour, jumpTo, onJumpHandled }: {
+export function SettingsPage({ settings, onChange, onReset, hardware, onOpenGuide, jumpTo, onJumpHandled }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
   onReset: (next: AppSettings) => void
   hardware: HardwareProfile | null
-  onReplayTour: () => void
+  onOpenGuide: () => void
   jumpTo?: { section: 'update' | 'updates'; id: number } | null
   onJumpHandled?: () => void
 }) {
-  // 首页与详情共用一个取景框：换的时候只换内容层，不搬整页；方向与「不播动画」由这里给。
-  const [section, setSection] = useState<SettingsSection | null>(null)
+  // 根页与详情页共用一个取景框：换的时候只换内容层，不搬整页；方向与「不播动画」由这里给。
+  const [stack, setStack] = useState<SettingsFrame[]>([ROOT_FRAME])
   const [stageSeq, setStageSeq] = useState(0)
   const [stageDir, setStageDir] = useState<1 | -1>(1)
   const [stageInstant, setStageInstant] = useState(false)
+  const [stageOrigin, setStageOrigin] = useState<MorphRect | null>(null)
   const [sourceState, setSourceState] = useState<ModelSourcesState | null>(null)
   const [query, setQuery] = useState('')
+  const [activeGroup, setActiveGroup] = useState<SettingsModuleId>('look')
   const [sectionAnnouncement, setSectionAnnouncement] = useState('')
+  const stageRef = useRef<HTMLDivElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
-  const restoreFocusRef = useRef<SettingsSection | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const openerRef = useRef<string | null>(null)
+  const lastDepthRef = useRef(1)
   const announcedHomeRef = useRef(false)
-  const goSection = (next: SettingsSection | null, instant = false) => {
-    if (next === section) return
-    if (next === null && section) restoreFocusRef.current = section
-    // 进详情、详情换详情算往后翻；回首页算往回翻。
-    setStageDir(next === null ? -1 : 1)
+
+  const frame = stack[stack.length - 1]
+
+  // 往下一层：新页从被点的那一行长出来；记下「是谁打开的」，返回时缩回那一行并把焦点还给它。
+  const push = (next: SettingsFrame, instant = false, origin?: HTMLElement | null) => {
+    const row = origin ?? document.querySelector<HTMLElement>(`[data-settings-group="${frameKey(next)}"]`)
+    setStageOrigin(rectOf(row, { relativeTo: stageRef.current, fit: true, ghost: !instant }))
+    setStageDir(1)
     setStageInstant(instant)
-    setSection(next)
+    openerRef.current = frameKey(frame)
+    setStack(previous => [...previous, next])
     setStageSeq(value => value + 1)
   }
 
-  // 进入详情把焦点落到标题，读屏会连同说明一起读；返回时把焦点还给刚才那一行。
+  /** 返回上一级：已经在根页就什么都不做。动效原点由 LayeredStage 取「正在离开那一层」当初进来的矩形。 */
+  const back = () => {
+    if (stack.length <= 1) return
+    openerRef.current = frameKey(frame)
+    setStageDir(-1)
+    setStageInstant(false)
+    setStack(stack.slice(0, -1))
+    setStageSeq(value => value + 1)
+  }
+
+  /** 直接回设置首页：Ctrl+, 用它，跳过中间层级。 */
+  const backToHome = () => {
+    if (stack.length <= 1) return
+    openerRef.current = null
+    setStageDir(-1)
+    setStageInstant(false)
+    setStack([ROOT_FRAME])
+    setStageSeq(value => value + 1)
+  }
+
+  const openSection = (section: SettingsSection, instant = false, origin?: HTMLElement | null) =>
+    push({ section }, instant, origin)
+
+  // 往下一层：焦点落到新页标题，读屏会连同说明一起读；返回一层：焦点还给当初打开它的那一行。
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (section) {
+    const depth = stack.length
+    const deeper = depth > lastDepthRef.current
+    const shallower = depth < lastDepthRef.current
+    lastDepthRef.current = depth
+    const handle = requestAnimationFrame(() => {
+      if (deeper) {
         detailHeadingRef.current?.focus({ preventScroll: true })
         return
       }
-      const target = restoreFocusRef.current
-      if (!target) return
-      restoreFocusRef.current = null
-      document.querySelector<HTMLButtonElement>(`[data-settings-group="${target}"]`)?.focus({ preventScroll: true })
+      if (!shallower) return
+      const key = openerRef.current
+      openerRef.current = null
+      if (key) document.querySelector<HTMLButtonElement>(`[data-settings-group="${key}"]`)?.focus({ preventScroll: true })
     })
-    return () => cancelAnimationFrame(frame)
-  }, [section])
+    return () => cancelAnimationFrame(handle)
+  }, [stack])
 
-  // 只有第一次进入设置首页时播报；详情由标题焦点接管，返回由原行焦点接管，避免连读两遍。
+  // 只有第一次进入设置首页时播报；详情页由标题焦点接管，返回由原行焦点接管，避免连读两遍。
   useEffect(() => {
     if (!settings.announceChanges) {
       setSectionAnnouncement('')
       return
     }
-    if (section) {
+    if (stack.length > 1) {
       setSectionAnnouncement('')
       announcedHomeRef.current = true
       return
     }
     setSectionAnnouncement(announcedHomeRef.current ? '' : '设置首页')
     announcedHomeRef.current = true
-  }, [section, settings.announceChanges])
-  const searchRef = useRef<HTMLInputElement>(null)
+  }, [stack.length, settings.announceChanges])
   const accentLabel = accentPresets.find(accent => accent.value.toUpperCase() === settings.accent.toUpperCase())?.name ?? '自定义强调色'
   const cpuLabel = cleanCpuName(hardware?.cpuName)
   const inferenceSummary = hardware
@@ -3193,7 +3293,7 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
 
   useEffect(() => {
     if (!jumpTo) return
-    goSection(jumpTo.section, true)
+    if (frame.section !== jumpTo.section) openSection(jumpTo.section, true)
     onJumpHandled?.()
   }, [jumpTo?.id])
 
@@ -3205,25 +3305,25 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     return () => { alive = false }
   }, [])
 
-  // Esc 回到设置首页；Ctrl+, 在设置内聚焦搜索框，已经是设置页时不再重复跳转。
+  // Esc 返回上一级；Ctrl+, 回到设置首页并聚焦搜索框（全局入口，跳过中间层级）。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && section) {
-        goSection(null)
+      if (event.key === 'Escape' && stack.length > 1) {
+        back()
         return
       }
       if ((event.ctrlKey || event.metaKey) && event.key === ',') {
         event.preventDefault()
-        goSection(null)
+        backToHome()
         window.setTimeout(() => searchRef.current?.focus(), 0)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [section])
+  }, [stack])
 
   const groups: Array<{
-    id: SettingsGroupId
+    id: SettingsSection
     title: string
     summary: string
     icon: (props: { size?: number }) => ReactElement
@@ -3291,8 +3391,14 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     {
       id: 'about',
       title: '关于与许可',
-      summary: '版本、许可与开源边界 · 重播上手指引',
+      summary: '版本、许可与开源边界 · 打开上手清单',
       icon: AboutIcon,
+    },
+    {
+      id: 'updates',
+      title: '更新公告',
+      summary: 'v1.0.0 起每个版本的完整公告 · 当前版本置顶',
+      icon: UpdateIcon,
     },
   ]
 
@@ -3326,24 +3432,29 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
     }
   }
 
-  const sectionGroups: Array<{ id: string; label: string; hint: string; ids: SettingsSection[] }> = [
-    { id: 'everyday', label: '日常', hint: '外观、无障碍、启动、输入与字体', ids: ['appearance', 'accessibility', 'startup', 'chat', 'fonts'] },
-    { id: 'model-data', label: '模型与数据', hint: '推理、存储与联网', ids: ['inference', 'storage', 'agent'] },
-    { id: 'maintenance', label: '维护', hint: '更新、日志与关于', ids: ['update', 'diagnostics', 'about'] },
-  ]
-
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return []
     return searchIndex
-      .filter(item => `${item.title} ${item.keywords} ${item.group}`.toLowerCase().includes(q))
+      .filter(item => `${item.title} ${item.keywords} ${item.group} ${moduleMeta[moduleOf(item.section)].title}`
+        .toLowerCase().includes(q))
       .slice(0, 10)
   }, [query])
 
-  const renderDetail = (current: SettingsSection) => (
+  const renderDetail = (current: SettingsSection) => {
+    const meta = sectionMeta[current]
+    const parent = moduleMeta[moduleOf(current)]
+    return (
     <div className="page settings-detail">
       <div className="settings-shell">
-        <SectionHeader section={current} onBack={() => goSection(null)} headingRef={detailHeadingRef} />
+        <DetailHeader
+          eyebrow={meta.eyebrow}
+          title={meta.title}
+          description={meta.description}
+          backLabel={`返回${parent.title}`}
+          onBack={back}
+          headingRef={detailHeadingRef}
+        />
         <div className="settings-detail-body">
           <SectionToc ids={sectionBlocks[current]} motion={settings.motion} />
           {current === 'appearance' && <AppearanceSettings settings={settings} onChange={onChange} />}
@@ -3361,15 +3472,79 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
           {current === 'agent' && <AgentSettings settings={settings} onChange={onChange} />}
           {current === 'chat' && <ChatSettings settings={settings} onChange={onChange} />}
           {current === 'fonts' && <FontLibrary value={settings.chatFont} onChange={onChange} />}
-          {current === 'update' && <VersionUpdateSettings settings={settings} onChange={onChange} onOpenReleaseNotes={() => goSection('updates')} />}
+          {current === 'update' && <VersionUpdateSettings settings={settings} onChange={onChange} onOpenReleaseNotes={origin => openSection('updates', false, origin)} />}
           {current === 'diagnostics' && <DiagnosticSettings settings={settings} onChange={onChange} />}
-          {current === 'about' && <AboutSettings onReplayTour={onReplayTour} />}
+          {current === 'about' && <AboutSettings onOpenGuide={onOpenGuide} />}
           {current === 'updates' && <UpdateSettings channel={settings.updateChannel} />}
         </div>
       </div>
     </div>
-  )
+    )
+  }
 
+  const jumpToGroup = (id: SettingsModuleId) => {
+    setActiveGroup(id)
+    document.getElementById(`settings-group-${id}`)?.scrollIntoView({
+      behavior: settings.motion ? 'smooth' : 'auto',
+      block: 'start',
+    })
+  }
+
+  /** 一个一级分类：分类标题 + 说明 + 该分类下的分区列表。 */
+  const renderGroup = (id: SettingsModuleId) => {
+    const meta = moduleMeta[id]
+    const Icon = meta.icon
+    const items = meta.sections
+      .map(section => groups.find(entry => entry.id === section))
+      .filter((entry): entry is (typeof groups)[number] => Boolean(entry))
+
+    return (
+      <section
+        className="settings-group"
+        id={`settings-group-${id}`}
+        key={id}
+        aria-labelledby={`settings-group-title-${id}`}
+      >
+        <header className="settings-group-head">
+          <span className="settings-group-icon" aria-hidden><Icon size={22} /></span>
+          <div className="settings-group-copy">
+            <div className="settings-group-kicker">{meta.eyebrow}</div>
+            <h2 className="settings-group-title" id={`settings-group-title-${id}`}>{meta.title}</h2>
+            <p className="settings-group-description">{meta.description}</p>
+          </div>
+          <span className="settings-group-count">{items.length} 项</span>
+        </header>
+        <div className="settings-section-list">
+          {items.map(item => {
+            const ItemIcon = item.icon
+            return (
+              <button
+                type="button"
+                key={item.id}
+                className="settings-row"
+                data-settings-group={`section:${item.id}`}
+                aria-label={`打开${item.title}`}
+                onClick={event => openSection(item.id, false, event.currentTarget)}
+              >
+                <span className="settings-row-icon" aria-hidden><ItemIcon size={18} /></span>
+                <span className="settings-row-copy">
+                  <span className="settings-row-title">{item.title}</span>
+                  <span className="settings-row-summary">{item.summary}</span>
+                </span>
+                {groupBadge(item.id) && <span className="settings-row-badge">{groupBadge(item.id)}</span>}
+                <ChevronRight className="settings-row-chevron" size={16} aria-hidden />
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+
+  /**
+   * 根页：五个一级分类按使用场景纵向排列；顶部是一条分类菜单，点一下滚到对应分组。
+   * 每个分区仍然是独立的一行，点行直接进详情，不再经过中间「模块页」。
+   */
   const renderHome = () => (
     <div className="page settings-home">
       <div className="settings-shell">
@@ -3377,85 +3552,71 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
         <div className="page-head-copy">
           <div className="eyebrow">Preferences</div>
           <h1 className="page-title">设置</h1>
-          <p className="page-sub">十一组设置按日常、模型与数据、维护三块排列；每行右侧只留一个当前状态，字体库只改对话阅读区，不换界面字体。</p>
+          <p className="page-sub">按使用场景分成五组；点一行进详情，Esc 或左上角返回。</p>
+        </div>
+        <div className="settings-search-wrap">
+          <Search size={16} aria-hidden />
+          <input
+            ref={searchRef}
+            className="settings-search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="搜索设置，例如「托盘」「限速」"
+            aria-label="搜索设置"
+          />
+          {query && (
+            <button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => setQuery('')}>
+              <X size={14} />
+            </button>
+          )}
+          <span className="settings-search-shortcut"><Keyboard size={12} />Ctrl+,</span>
         </div>
       </div>
 
-      <div className="settings-search-wrap">
-        <Search size={16} aria-hidden />
-        <input
-          ref={searchRef}
-          className="settings-search"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          placeholder="搜索设置，例如「托盘」「显存」「开机自启」「限速」"
-          aria-label="搜索设置"
-        />
-        {query && (
-          <button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => setQuery('')}>
-            <X size={14} />
-          </button>
-        )}
-        <span className="settings-search-shortcut"><Keyboard size={12} />Ctrl+,</span>
-      </div>
-
       {query.trim() ? (
-        <div className="settings-search-results" data-tour="settings-index">
+        <div className="settings-search-results" data-guide="settings-index">
           {matches.length > 0 ? matches.map(item => (
             <button
               type="button"
               key={`${item.section}-${item.title}`}
               className="settings-search-hit"
-              onClick={() => { goSection(item.section); setQuery('') }}
+              onClick={event => { openSection(item.section, false, event.currentTarget); setQuery('') }}
             >
-              <span className="settings-search-hit-group">{item.group}</span>
+              <span className="settings-search-hit-group">{moduleMeta[moduleOf(item.section)].title}</span>
               <span className="settings-search-hit-title">{item.title}</span>
               <ChevronRight size={15} aria-hidden />
             </button>
           )) : (
-            <div className="settings-search-empty">没有匹配的设置项。换个词，或从下面三块入口进入。</div>
+            <div className="settings-search-empty">没有匹配的设置项。换个词，或从下面五个分类进入。</div>
           )}
         </div>
       ) : (
-        <div className="settings-sections" data-tour="settings-index">
-          {sectionGroups.map(group => (
-            <section className="settings-section" key={group.id}>
-              <div className="settings-section-head">
-                <span className="settings-section-label">{group.label}</span>
-                <span className="settings-section-hint">{group.hint}</span>
-              </div>
-              <div className="settings-section-card">
-                {group.ids.map(id => {
-                  const item = groups.find(entry => entry.id === id)
-                  if (!item) return null
-                  const Icon = item.icon
-                  return (
-                    <button
-                      type="button"
-                      key={item.id}
-                      className="settings-row"
-                      data-settings-group={item.id}
-                      aria-label={`打开${item.title}`}
-                      onClick={() => goSection(item.id)}
-                    >
-                      <span className="settings-row-icon" aria-hidden><Icon size={18} /></span>
-                      <span className="settings-row-copy">
-                        <span className="settings-row-title">{item.title}</span>
-                        <span className="settings-row-summary">{item.summary}</span>
-                      </span>
-                      {groupBadge(item.id) && <span className="settings-row-badge">{groupBadge(item.id)}</span>}
-                      <ChevronRight className="settings-row-chevron" size={16} aria-hidden />
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {!query.trim() && (
-        <p className="settings-index-note">偏好设置保存在 %APPDATA%\ModelDock；设置入口固定在导航底部，按 Ctrl+, 可随时打开。字体文件另存在 fonts 目录，删除后可回到系统字体。</p>
+        <>
+          <nav className="settings-category-nav" aria-label="设置分类" data-guide="settings-index">
+            {moduleOrder.map(id => {
+              const meta = moduleMeta[id]
+              const Icon = meta.icon
+              return (
+                <a
+                  key={id}
+                  className={`settings-category-link ${activeGroup === id ? 'active' : ''}`}
+                  href={`#settings-group-${id}`}
+                  aria-current={activeGroup === id ? 'true' : undefined}
+                  onClick={event => {
+                    event.preventDefault()
+                    jumpToGroup(id)
+                  }}
+                >
+                  <Icon size={15} aria-hidden />
+                  <span>{meta.title}</span>
+                </a>
+              )
+            })}
+          </nav>
+          <div className="settings-groups" data-guide="settings-index">
+            {moduleOrder.map(id => renderGroup(id))}
+          </div>
+        </>
       )}
 
       <footer className="settings-footer">
@@ -3463,28 +3624,24 @@ export function SettingsPage({ settings, onChange, onReset, hardware, onReplayTo
           <BrandMark size={20} />
           <span>栖坞 v{getRuntimeVersion() || APP_VERSION}</span>
         </div>
-        <div className="settings-footer-links">
-          <button type="button" onClick={() => goSection('about')}>关于</button>
-          <button type="button" onClick={() => goSection('updates')}>更新公告</button>
-          <button type="button" onClick={onReplayTour}><Compass size={13} />上手指引</button>
-          <button type="button" onClick={() => goSection('about')}>许可</button>
-        </div>
+        <span className="settings-footer-note">偏好设置保存在 %APPDATA%\PerchDock</span>
       </footer>
       </div>
     </div>
   )
 
   return (
-    <div className="shot-stage settings-stage">
+    <div className="shot-stage settings-stage" ref={stageRef}>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{sectionAnnouncement}</div>
       <LayeredStage
-        layerKey={`${section ?? 'home'}#${stageSeq}`}
+        layerKey={`${frameKey(frame)}#${stageSeq}`}
         dir={stageDir}
         instant={stageInstant}
+        origin={stageOrigin}
         mode={settings.pageTransition}
         enterClass="settings-enter"
       >
-        {section === null ? renderHome() : renderDetail(section)}
+        {frame.section ? renderDetail(frame.section) : renderHome()}
       </LayeredStage>
     </div>
   )

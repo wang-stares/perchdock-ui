@@ -36,7 +36,7 @@ export function TitleBar({ page, agent, onAgent }: {
             aria-selected={agent === item.id}
             className={agent === item.id ? 'on' : ''}
             title={item.hint}
-            data-tour={`agent-${item.id}`}
+            data-guide={`agent-${item.id}`}
             onClick={() => onAgent(item.id)}
           >
             {item.label}

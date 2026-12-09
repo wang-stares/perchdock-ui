@@ -36,8 +36,8 @@ function sameModel(a: string, b: string) {
  */
 export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
   toast: (message: string) => void
-  onOpenChat: () => void
-  onOpenLibrary: () => void
+  onOpenChat: (origin?: HTMLElement) => void
+  onOpenLibrary: (origin?: HTMLElement) => void
 }) {
   const [runtime, setRuntime] = useState<RuntimeState | null>(null)
   const [models, setModels] = useState<ChatModels | null>(null)
@@ -372,7 +372,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
         </div>
         <div className="section-actions">
           <span className={running.length ? 'chip success' : 'chip'}>{running.length ? `${running.length} 份驻留` : '没有驻留'}</span>
-          <button className="btn ghost sm" onClick={onOpenLibrary}><Cpu />去模型库下载</button>
+          <button className="btn ghost sm" onClick={event => onOpenLibrary(event.currentTarget)}><Cpu />去模型库下载</button>
         </div>
       </div>
 
@@ -402,7 +402,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
             <div className="empty-state-icon"><ShieldCheck /></div>
             <h3>本机没有可用模型</h3>
             <p>到「模型库」按本机内存与显存挑一个可运行的量化档位，下载完成后回到这里启动。</p>
-            <button className="btn primary empty-cta" onClick={onOpenLibrary}>前往模型库</button>
+            <button className="btn primary empty-cta" onClick={event => onOpenLibrary(event.currentTarget)}>前往模型库</button>
           </div>
         )
         : (
@@ -522,7 +522,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
 
       {running.length > 0 && (
         <div className="settings-index-note">
-          <button className="btn ghost sm" onClick={onOpenChat}>回对话页继续</button>
+          <button className="btn ghost sm" onClick={event => onOpenChat(event.currentTarget)}>回对话页继续</button>
         </div>
       )}
     </div>

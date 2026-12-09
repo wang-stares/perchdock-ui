@@ -38,7 +38,7 @@ function stateChip(job: DownloadJob) {
 }
 const active = (job: DownloadJob) => job.state === 0 || job.state === 4
 
-export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: DownloadJob[]; refresh: () => void; toast: (message: string) => void; onOpenLibrary?: () => void }) {
+export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: DownloadJob[]; refresh: () => void; toast: (message: string) => void; onOpenLibrary?: (origin?: HTMLElement) => void }) {
   const [directory, setDirectory] = useState<ModelDirectoryState | null>(null)
   useEffect(() => { void api.modelDirectory().then(setDirectory).catch(() => {}) }, [])
   const running = jobs.filter(j => j.state === 0)
@@ -75,12 +75,12 @@ export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: D
             <div className="empty-state-icon"><DownloadCloud /></div>
             <h3>暂无下载任务</h3>
             <p>前往「模型库」选择模型。推荐页会按本机内存与显存筛选可运行档位，点击即可开始下载。</p>
-            {onOpenLibrary && <button className="btn primary empty-cta" data-tour="downloads-empty-cta" onClick={onOpenLibrary}><ArrowRight />前往模型库</button>}
+            {onOpenLibrary && <button className="btn primary empty-cta" data-guide="downloads-empty-cta" onClick={event => onOpenLibrary(event.currentTarget)}><ArrowRight />前往模型库</button>}
           </div>
         ) : jobs.map((job, index) => {
           const pct = Math.max(0, Math.min(1, job.percent || 0))
           return (
-            <article className="download-row" key={job.id} data-tour={index === 0 ? 'downloads-first' : undefined}>
+            <article className="download-row" key={job.id} data-guide={index === 0 ? 'downloads-first' : undefined}>
               <div className="download-cover">{job.modelName.slice(0, 1).toUpperCase()}</div>
               <div style={{ minWidth: 0 }}>
                 <div className="download-name">{job.modelName}</div>

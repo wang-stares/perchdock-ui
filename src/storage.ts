@@ -11,7 +11,6 @@ const LEGACY_KEYS = [
   'lastPage',
   'railCollapsed',
   'agent',
-  'onboarding.v1',
   'web.last',
   'update.skipped',
   'update.snooze',

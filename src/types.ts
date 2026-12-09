@@ -85,7 +85,7 @@ export interface DownloadJob {
 }
 
 export interface StoredTurn { role: number; content: string; thinking: string; aborted?: boolean }
-export interface StoredSession { id: string; title: string; createdAt: string; updatedAt: string; turns: StoredTurn[]; model: string }
+export interface StoredSession { id: string; title: string; createdAt: string; updatedAt: string; turns: StoredTurn[]; model: string; pinned?: boolean; archived?: boolean }
 /** 会话导出包络：version 单独写，后面加字段时旧导入器仍能认。 */
 export interface SessionExport { format: string; version: number; exportedAt: string; session: StoredSession }
 
@@ -600,4 +600,15 @@ export interface FontLibraryState {
   catalog: FontLibraryItem[]
   custom: FontLibraryItem[]
   totalBytes: number
+}
+
+/** 内核上报的下载进度；active 为 false 表示当前没在下。 */
+export interface FontDownloadProgress {
+  id: string
+  active: boolean
+  received: number
+  total: number
+  source: string
+  attempt: number
+  sourceCount: number
 }

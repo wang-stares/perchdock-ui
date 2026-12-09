@@ -1,9 +1,9 @@
 /**
- * 设置首页行图标：自绘的一套 24 栅格线性图标。
+ * 设置页图标：自绘的一套 24 栅格线性图标。
  *
  * 统一口径：24×24 画布、1.6 描边、圆头端点、只用直线与圆弧，不描细节阴影，
  * 保证 16px 下仍能认出来；每枚图标讲一件事，不堆叠元素。
- * 分组顺序与 `SettingsPage` 的 sectionGroups 对应。
+ * 根页模块卡与模块页的分区行共用这一套，按 `SettingsPage` 的 moduleMeta 取用。
  */
 import type { ReactNode } from 'react'
 
