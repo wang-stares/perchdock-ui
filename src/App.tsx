@@ -468,17 +468,22 @@ export function App() {
     return () => { alive = false }
   }, [ready])
 
-  // 升上去了也要说一声：同一份结果只在第一次启动时提示，避免每次开窗都弹。
+  // 升上去也要说一声；失败则把原因说清楚，避免用户只看到旧版本号和一条“已准备好”。
   useEffect(() => {
     if (!ready) return
     let alive = true
     void api.updateResult().then(result => {
-      if (!alive || !result?.ok) return
+      if (!alive || !result) return
       let seen = ''
       try { seen = localStorage.getItem('perchdock.update.toasted') ?? '' } catch { /* 隐私模式忽略 */ }
       if (seen === result.at) return
       try { localStorage.setItem('perchdock.update.toasted', result.at) } catch { /* 忽略 */ }
-      toast(`已升级到 v${result.version}`)
+      if (result.ok) {
+        toast(`已升级到 v${result.version}`)
+        return
+      }
+      const reason = (result.reason ?? '').trim()
+      toast(`上次升级到 v${result.version} 没有完成${reason ? `：${reason}` : ''}。可在「设置 → 更新与公告」重试`)
     }).catch(() => { /* 读不到结果就不提示 */ })
     return () => { alive = false }
   }, [ready])
