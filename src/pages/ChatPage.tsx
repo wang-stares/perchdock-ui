@@ -1,6 +1,6 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, ChevronDown, ChevronRight, CircleStop, Download, FolderTree, ImagePlus, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Power, Search, Sparkles, Target, Trash2, Upload, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, ChevronDown, ChevronRight, CircleStop, Download, FolderTree, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Power, Search, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
 import { surface, surfaceReset, useSurfaces } from '../motion/surface'
 import { agentApi, api, streamAgent, streamChat } from '../api'
 import { WorkspacePanel } from '../components/WorkspacePanel'
@@ -103,8 +103,6 @@ function downloadJson(filename: string, data: unknown) {
 
 const todoMark: Record<AgentTodoItem['status'], string> = { pending: '○', in_progress: '◐', completed: '●' }
 
-const memoryRowStyle: CSSProperties = { display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'calc(12.5px * var(--ui-font-scale, 1))' }
-const memoryScopeStyle: CSSProperties = { flex: 'none', fontSize: 'calc(11px * var(--ui-font-scale, 1))', color: 'var(--text-3)', paddingTop: 1 }
 
 function memoryTime(iso: string) {
   const date = new Date(iso)
@@ -112,11 +110,84 @@ function memoryTime(iso: string) {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
+/** 记忆区正文：你让我记住的（可逐条忘掉）+ 会话记忆（程序核实过的进度）。右栏「记忆」页签独占。 */
+function MemoryBody({ memory, sending, onForgetNote, onForgetSession }: {
+  memory: AgentMemoryInfo | null
+  sending: boolean
+  onForgetNote: (scope: 'workspace' | 'global', text: string) => void
+  onForgetSession: (key: string) => void
+}) {
+  const noteCount = (memory?.notes.workspace.length || 0) + (memory?.notes.global.length || 0)
+  return (
+    <div className="memory-body">
+      <div>
+        <div className="memory-head">
+          <span>你让我记住的</span>
+          {noteCount > 0 && <span className="memory-count">{noteCount}</span>}
+        </div>
+        {noteCount === 0
+          ? <div className="route-detail">还没有；以「记住：……」开头发一句就会长期记住。</div>
+          : (
+            <div className="memory-list">
+              {memory!.notes.workspace.map((text, index) => (
+                <div key={`w-${index}`} className="memory-row">
+                  <span className="memory-scope">本目录</span>
+                  <span className="memory-text">{text}</span>
+                  <button type="button" className="btn ghost icon sm" aria-label="忘掉这条" disabled={sending} onClick={() => onForgetNote('workspace', text)}><X /></button>
+                </div>
+              ))}
+              {memory!.notes.global.map((text, index) => (
+                <div key={`g-${index}`} className="memory-row">
+                  <span className="memory-scope">所有项目</span>
+                  <span className="memory-text">{text}</span>
+                  <button type="button" className="btn ghost icon sm" aria-label="忘掉这条" disabled={sending} onClick={() => onForgetNote('global', text)}><X /></button>
+                </div>
+              ))}
+            </div>
+          )}
+      </div>
+      <div className="divider" />
+      <div>
+        <div className="memory-head">
+          <span>会话记忆</span>
+          {memory?.sessions.length ? <span className="memory-count">{memory.sessions.length}</span> : null}
+        </div>
+        {!memory?.sessions.length
+          ? <div className="route-detail">还没有；做过一次任务之后会出现。</div>
+          : (
+            <div className="memory-list">
+              {memory!.sessions.slice(0, 6).map(item => (
+                <details key={item.key} className="memory-session">
+                  <summary className="memory-session-head">
+                    <span className="memory-session-task" data-tip={item.task}>{item.task || '（没有记下任务）'}</span>
+                    <span className="memory-session-time">{memoryTime(item.updatedAt)}</span>
+                    <button
+                      type="button"
+                      className="btn ghost icon sm"
+                      aria-label="删掉这份会话记忆"
+                      disabled={sending}
+                      onClick={event => { event.preventDefault(); onForgetSession(item.key) }}
+                    ><X /></button>
+                  </summary>
+                  <div className="memory-session-body">
+                    <span>改动 {item.changed.length} 处{item.changed.length ? '：' + item.changed.map(line => line.split('@')[0]).join('、') : ''}</span>
+                    <span>命令 {item.commands.length} 条{item.commands.length ? '：' + item.commands.join('；') : ''}</span>
+                    {item.deadEnds.length > 0 && <span>没走通：{item.deadEnds.join('；')}</span>}
+                  </div>
+                </details>
+              ))}
+            </div>
+          )}
+      </div>
+    </div>
+  )
+}
+
 // 对话页是全应用最重的一页：下载轮询、toast、更新检查都会引起 App 重渲染。
 // 这里用 memo 把它隔开——只要 agent 与四项偏好没变，父级重渲染不再带着整页消息一起重算。
 export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels, onGuideChat, onGuideWorkspace }: {
   toast: (message: string) => void
-  // 当前 agent 形态由标题栏左上角决定（4.0.0 阶段 0）；本页只消费它，不再自带开关。
+  // 当前 agent 形态由标题栏左上角决定（4.0.0 阶段 0）；本页只消费它，不在输入框重复摆开关。
   agent: AgentProfileId
   sendKey: 'enter' | 'ctrl-enter'
   chatFontSize: 'small' | 'standard' | 'large'
@@ -216,6 +287,9 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const [agentMode, setAgentMode] = useState(false)
   // 形态就是左上角选中的那个 agent；这里留一个同名局部量，是为了不改下面几十处引用。
   const profile = agent
+  // 斜杠命令：输入框里打「/」弹命令表，模式切换与附图都从这里走，底部不再摆一排控件。
+  const [cmdIndex, setCmdIndex] = useState(0)
+  const [cmdOpen, setCmdOpen] = useState(false)
   const [planOnly, setPlanOnly] = useState<boolean>(() => {
     try { return localStorage.getItem('tianshu.agentPlanOnly') === '1' } catch { return false }
   })
@@ -235,9 +309,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 长时程目标（4.0.0 阶段 3）：状态、预算与验收清单都在内核算，界面只呈现与发起动作。
   // 子任务卡：started 时进列表，ended 时更新状态与耗时（子体的中间过程不进时间线，避免刷屏）
   const [subtasks, setSubtasks] = useState<{ taskId: string; label: string; status: string; detail: string; ms: number; ok: boolean; phase: string }[]>([])
-  // 右栏两个视图：概览 / 工作区。选择记在本地，用户在哪里看过文件就停在哪里。
-  const [rightView, setRightView] = useState<'overview' | 'workspace'>(() => {
-    try { return localStorage.getItem('perchdock.rightView') === 'workspace' ? 'workspace' : 'overview' } catch { return 'overview' }
+  // 右栏三个视图：概览 / 工作区 / 记忆。记忆单独成区，不再和会话指标挤在一起。
+  const [rightView, setRightView] = useState<'overview' | 'workspace' | 'memory'>(() => {
+    try {
+      const saved = localStorage.getItem('perchdock.rightView')
+      return saved === 'workspace' || saved === 'memory' ? saved : 'overview'
+    } catch { return 'overview' }
   })
   // 右栏可拖宽、可折成图标条：把「面板挤掉编辑区」这种抱怨挡在前面（各家被骂最多的就是不能调宽）
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
@@ -267,6 +344,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const [goalTurns, setGoalTurns] = useState(10)
   const [goalMinutes, setGoalMinutes] = useState(25)
   const [goalOpen, setGoalOpen] = useState(false)
+  // 目标条默认只给一行摘要；详情（验收清单、证据、预算、动作）按需展开，不占首屏。
+  const [goalDetail, setGoalDetail] = useState(false)
   const [evidence, setEvidence] = useState<string[]>([])
   const [goalError, setGoalError] = useState('')
   // 这次执行的窗口安排：开跑时先给「要了多少」，结束时补上后端实际给了多少。
@@ -488,7 +567,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     persistInspector(inspectorWidth, inspectorOpen)
   }
 
-  function changeRightView(next: 'overview' | 'workspace') {
+  function changeRightView(next: 'overview' | 'workspace' | 'memory') {
     setRightView(next)
     if (next === 'workspace') onGuideWorkspace?.()
     try { localStorage.setItem('perchdock.rightView', next) } catch { /* 隐私模式忽略 */ }
@@ -1037,15 +1116,78 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   const metrics = useMemo(() => {
     const context = messages.reduce((sum, m) => sum + m.content.length, 0) + input.length
-    const done = todo.filter(t => t.status === 'completed').length
     return {
       events: messages.length,
       context: `${Math.round(context / 4)} / ${contextBudget}`,
-      speed: result?.tokensPerSecond ? `${result.tokensPerSecond.toFixed(1)} tok/s` : '—',
       tools: timeline.length,
-      todo: todo.length ? `${done}/${todo.length}` : '—',
     }
-  }, [messages, input, result, timeline, todo])
+  }, [messages, input, timeline])
+
+  // ── 斜杠命令 ──────────────────────────────────────────────────────
+  // 只在输入框以「/」开头时出现；选中后执行动作并清空输入框，不会把「/任务」当消息发出去。
+  const switchMode = useCallback((next: boolean) => {
+    if (next === agentMode) return
+    setAgentMode(next)
+    setTimeline([])
+    setProcessAt(-1)
+    setTodo([])
+  }, [agentMode])
+
+  const commands = useMemo(() => [
+    {
+      id: 'task',
+      name: '/任务',
+      hint: '由 agent 分步执行，会读写文件',
+      keywords: '任务 agent 执行 task',
+      active: agentMode,
+      run: () => switchMode(true),
+    },
+    {
+      id: 'chat',
+      name: '/对话',
+      hint: '这一句只是聊天，不碰文件',
+      keywords: '对话 聊天 chat',
+      active: !agentMode,
+      run: () => switchMode(false),
+    },
+    {
+      id: 'image',
+      name: '/图片',
+      hint: images.length >= MAX_IMAGES ? `已到上限 ${MAX_IMAGES} 张` : `附图让模型看看（最多 ${MAX_IMAGES} 张）`,
+      keywords: '图片 附图 上传 image',
+      active: false,
+      disabled: images.length >= MAX_IMAGES,
+      run: () => imageInputRef.current?.click(),
+    },
+    {
+      id: 'goal',
+      name: '/目标',
+      hint: goal ? '展开目标详情：验收清单、证据与预算' : '给一件要好几轮才能做完的事设个目标',
+      keywords: '目标 验收 预算 goal',
+      active: !!goal,
+      run: () => { if (goal) setGoalDetail(true); else { setGoalOpen(true); setEvidence([]) } },
+    },
+  ], [agentMode, switchMode, images.length, goal])
+
+  // 只认输入框开头的「/」：正文中途出现的斜杠（路径、日期）不该弹命令表。
+  const cmdQuery = input.startsWith('/') ? input.slice(1).trim().toLowerCase() : null
+  const cmdMatches = useMemo(() => {
+    if (cmdQuery === null) return []
+    if (!cmdQuery) return commands
+    return commands.filter(item => `${item.name} ${item.keywords}`.toLowerCase().includes(cmdQuery))
+  }, [cmdQuery, commands])
+
+  useEffect(() => { setCmdOpen(cmdQuery !== null) }, [cmdQuery])
+  useEffect(() => { setCmdIndex(0) }, [cmdQuery])
+
+  const runCommand = useCallback((index: number) => {
+    const item = cmdMatches[index]
+    if (!item || item.disabled) return
+    // 先执行再清空：文件选择器必须在用户手势的那一帧里发起，延后会被浏览器静默拒绝。
+    item.run()
+    setInput('')
+    setCmdOpen(false)
+  }, [cmdMatches])
 
   // 窗口宽度是右栏能不能出现的唯一依据：以前靠一条 @media + !important 把内联栅格覆盖掉，
   // 结果折叠态的图标条（由 React 条件渲染）在窄窗根本不进 DOM，右栏既看不见也开不了。
@@ -1055,12 +1197,9 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   useEffect(() => {
     const measure = () => {
       setViewportW(window.innerWidth)
-      const rail = document.querySelector('.rail') as HTMLElement | null
-      const shell = document.querySelector('.app-shell, .workspace') as HTMLElement | null
-      const railW = rail ? rail.getBoundingClientRect().width : 72
-      const pad = shell ? parseFloat(getComputedStyle(shell).paddingLeft || '0') + parseFloat(getComputedStyle(shell).paddingRight || '0') : 24
-      // 导航栏是固定条，不随右栏变化，所以拿它算可用宽度不会有反馈回路
-      setChromeW(Math.round(railW + pad))
+      // 胶囊导航的占位列是固定宽度，不随右栏变化，拿内容区左缘算可用宽度不会有反馈回路
+      const main = document.querySelector('.main') as HTMLElement | null
+      setChromeW(Math.round(main ? main.getBoundingClientRect().left : 84))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -1098,7 +1237,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     return () => window.removeEventListener('keydown', onKey)
   }, [drawerMode, inspectorWidth])
 
-  function openInspector(view?: 'overview' | 'workspace') {
+  function openInspector(view?: 'overview' | 'workspace' | 'memory') {
     if (view) changeRightView(view)
     setInspectorOpen(true)
     persistInspector(inspectorWidth, true)
@@ -1189,7 +1328,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               <button
                 className="msg-undo"
                 disabled={sending || undoing !== null}
-                title="退回这条消息之前（含文件改动）"
+                data-tip="退回这条消息之前（含文件改动）"
                 onClick={() => void undoTurn(message.turnIndex as number)}
               >↶ 退回这轮</button>
             )}
@@ -1221,8 +1360,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     const width = 176
     const gap = 6
     const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
-    // 菜单大约 190px 高；靠近底部时向上展开，避免超出窗口。
-    const above = rect.bottom + gap + 190 > window.innerHeight - 8
+    // 四行 32px + 分隔线 + 间距 + 上下 4px 内边距，实测约 153px；留 3px 余量判断是否需要向上展开。
+    const above = rect.bottom + gap + 156 > window.innerHeight - 8
     setSessionMenu(prev => prev?.id === session.id
       ? null
       : { id: session.id, left, top: above ? rect.top - gap : rect.bottom + gap, above })
@@ -1249,7 +1388,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               {session.pinned && <Pin className="session-pin-mark" aria-label="已置顶" />}
               <div className="session-name">{session.title || '未命名会话'}</div>
               <button type="button" className="session-more" data-session-menu-trigger
-                title="会话操作" aria-label={`${session.title || '未命名会话'} 的会话操作`}
+                data-tip="会话操作" aria-label={`${session.title || '未命名会话'} 的会话操作`}
                 aria-haspopup="menu" aria-expanded={sessionMenu?.id === session.id}
                 onClick={e => openSessionMenu(e, session)}><MoreHorizontal /></button>
             </>
@@ -1272,11 +1411,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           <div className="sessions-head">
             <span className="sessions-title">会话</span>
             <span className="sessions-head-actions">
-              <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
+              <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" data-tip="新建会话"><MessageSquarePlus /></button>
               <button className="btn ghost icon sm" onClick={() => importInputRef.current?.click()} disabled={sending}
-                aria-label="导入会话" title={sending ? '正在回复，暂时不能导入' : '导入会话 JSON'}><Upload /></button>
+                aria-label="导入会话" data-tip={sending ? '正在回复，暂时不能导入' : '导入会话 JSON'}><Upload /></button>
               <button className="btn ghost icon sm" onClick={() => toggleSessions(true)}
-                aria-expanded={true} aria-label="收起会话列表" title="收起会话列表"><PanelLeftClose /></button>
+                aria-expanded={true} aria-label="收起会话列表" data-tip="收起会话列表"><PanelLeftClose /></button>
             </span>
           </div>
           <div className="search session-search">
@@ -1285,7 +1424,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               placeholder="搜索标题或对话内容" aria-label="搜索会话" spellCheck={false} />
             {sessionQuery && (
               <button type="button" className="session-search-clear" onClick={() => setSessionQuery('')}
-                aria-label="清除搜索" title="清除搜索"><X /></button>
+                aria-label="清除搜索" data-tip="清除搜索"><X /></button>
             )}
           </div>
           <div className="session-list">
@@ -1317,12 +1456,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           aria-hidden={!sessionsCollapsed}
         >
           <button className="btn ghost icon sm" onClick={() => toggleSessions(false)}
-            aria-expanded={false} aria-label="展开会话列表" title="展开会话列表"><PanelLeftOpen /></button>
-          <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" title="新建会话"><MessageSquarePlus /></button>
+            aria-expanded={false} aria-label="展开会话列表" data-tip="展开会话列表"><PanelLeftOpen /></button>
+          <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" data-tip="新建会话"><MessageSquarePlus /></button>
         </div>
       </aside>
 
-      <section className="chat-col chat-center">
+      <section className="chat-col chat-center chat-panel">
         <div className="chat-head">
           <div className="chat-head-copy">
             <div className="chat-title">{active?.title || '新会话'}</div>
@@ -1331,7 +1470,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           <div className="chat-head-actions">
             {active && (
               <button className="btn ghost icon sm" onClick={() => void exportActiveSession()}
-                title="导出当前会话" aria-label="导出当前会话"><Download /></button>
+                data-tip="导出当前会话" aria-label="导出当前会话"><Download /></button>
             )}
             {sending && <button className="btn" onClick={stop}><CircleStop />停止</button>}
           </div>
@@ -1427,12 +1566,120 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           </div>
         )}
 
+        {goalOpen && !goal && (
+          <div className="goal-banner">
+            <div className="goal-banner-head">
+              <Target aria-hidden />
+              <span className="goal-banner-objective">设定目标</span>
+            </div>
+            <textarea
+              value={goalDraft}
+              onChange={e => setGoalDraft(e.target.value)}
+              placeholder="要达成什么，一句话，能验收。例如：把 notes/ 里的记录整理成一份周报"
+              className="goal-draft"
+              aria-label="目标"
+            />
+            <textarea
+              value={goalAcceptance}
+              onChange={e => setGoalAcceptance(e.target.value)}
+              placeholder={'验收标准，一行一条（留空则完成只能由你确认）\n例如：周报文件存在\n覆盖最近七天'}
+              className="goal-draft"
+              aria-label="验收标准"
+            />
+            <div className="goal-draft-foot">
+              <label className="goal-draft-num">轮次
+                <input type="number" min={1} max={50} value={goalTurns} onChange={e => setGoalTurns(Number(e.target.value) || 10)} />
+              </label>
+              <label className="goal-draft-num">分钟
+                <input type="number" min={1} max={240} value={goalMinutes} onChange={e => setGoalMinutes(Number(e.target.value) || 25)} />
+              </label>
+              <span className="grow" />
+              <button className="btn ghost sm" onClick={() => { setGoalOpen(false); setGoalDraft(''); setGoalAcceptance('') }}>取消</button>
+              <button className="btn primary sm" disabled={!goalDraft.trim() || sending} onClick={() => void applyGoal('declare')}>设定</button>
+            </div>
+          </div>
+        )}
+
+        {goal && goal.state !== 'complete' && (
+          <div className={`goal-banner${goal.state === 'blocked' || goalSuspended ? ' is-warn' : ''}`}>
+            <div className="goal-banner-head">
+              <Target aria-hidden />
+              <span className="goal-banner-objective" data-tip={goal.objective}>{goal.objective}</span>
+              <span className="goal-banner-state">{goalSuspended ? '本轮不推进' : goal.stateLabel}</span>
+              <button
+                type="button"
+                className="goal-banner-toggle"
+                aria-expanded={goalDetail}
+                onClick={() => setGoalDetail(value => !value)}
+              >{goalDetail ? '收起' : '详情'}</button>
+            </div>
+            {goal.turns.limit ? (
+              <div className="goal-track" role="img" aria-label={`轮次 ${goal.turns.used} / ${goal.turns.limit}`}>
+                <i style={{ transform: `scaleX(${Math.min(1, goal.turns.used / goal.turns.limit)})` }} />
+              </div>
+            ) : null}
+            <div className="goal-banner-meta">
+              {goal.turns.limit
+                ? <span>轮次 {goal.turns.used}/{goal.turns.limit} · 还剩 {Math.max(0, goal.turns.limit - goal.turns.used)} 轮</span>
+                : <span>轮次 {goal.turns.used} · 未设上限</span>}
+              {goal.acceptance.length > 0 && (
+                <span>验收 {evidence.filter(text => text.trim()).length}/{goal.acceptance.length} 条已给证据</span>
+              )}
+              {goal.wallClock.limit ? (
+                <span>时间 {goal.minutesUsed}/{goal.wallClock.limit} 分</span>
+              ) : null}
+            </div>
+            {goalDetail && (
+              <div className="goal-detail">
+                {goal.acceptance.length > 0 ? (
+                  <div className="goal-acceptance">
+                    {goal.acceptance.map((item, index) => {
+                      const filled = (evidence[index] ?? '').trim().length > 0
+                      return (
+                        <div key={`${item}-${index}`} className={`goal-check${filled ? ' is-filled' : ''}`}>
+                          <div className="goal-check-row">
+                            <span className="goal-check-mark" aria-hidden>{filled ? '✓' : ''}</span>
+                            <span className="goal-check-text">{item}</span>
+                          </div>
+                          <input
+                            value={evidence[index] ?? ''}
+                            onChange={e => setEvidence(prev => { const next = [...prev]; next[index] = e.target.value; return next })}
+                            placeholder="证据：怎么确认这条达成了"
+                            aria-label={`验收证据 ${index + 1}：${item}`}
+                            className="goal-evidence"
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="route-detail" style={{ color: 'var(--warn)' }}>没有验收标准：内核不会替你说「目标达成」，完成只能由你确认。</div>
+                )}
+                {goal.state === 'blocked' && (
+                  <div className="route-detail" style={{ color: 'var(--warn)' }}>
+                    被挡住：{goal.blockedReason}。先放宽预算或改写目标再继续。
+                  </div>
+                )}
+                {goalError && <div className="route-detail" style={{ color: 'var(--danger)' }}>{goalError}</div>}
+                <div className="goal-actions">
+                  {goal.state === 'active' && <button className="btn ghost sm" disabled={sending} onClick={() => void applyGoal('pause')}>暂停</button>}
+                  {(goal.state === 'paused' || goal.state === 'blocked') && (
+                    <button className="btn sm" disabled={sending} onClick={() => void applyGoal('resume', { relaxBudget: goalTurns !== goal.turns.used || goal.state === 'paused' })}>继续</button>
+                  )}
+                  <button className="btn ghost sm" disabled={sending || evidence.filter(text => text.trim()).length !== goal.acceptance.length} onClick={() => void applyGoal('complete', { evidence })}>标记完成</button>
+                  <button className="btn ghost sm" disabled={sending} onClick={() => void applyGoal('clear')}>清除</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="composer" data-guide="chat-composer">
           {images.length > 0 && (
             <div className="image-strip">
               {images.map(image => (
                 <div className="image-chip" key={image.id}>
-                  <img src={image.url} alt={image.name} title={image.name} />
+                  <img src={image.url} alt={image.name} data-tip={image.name} />
                   <button
                     type="button"
                     className="image-remove"
@@ -1444,10 +1691,38 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               <span className="image-strip-note">图片只在这一轮有效</span>
             </div>
           )}
+          {cmdOpen && (
+            <div className="cmd-menu" role="listbox" aria-label="斜杠命令">
+              {cmdMatches.length === 0 ? (
+                <div className="cmd-empty">没有匹配的命令；直接发消息就是普通文本。</div>
+              ) : cmdMatches.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={index === cmdIndex}
+                  className={`cmd-item${index === cmdIndex ? ' is-active' : ''}${item.disabled ? ' is-disabled' : ''}`}
+                  onMouseEnter={() => setCmdIndex(index)}
+                  onClick={() => runCommand(index)}
+                >
+                  <span className="cmd-name">{item.name}</span>
+                  <span className="cmd-hint">{item.hint}</span>
+                  {item.active && <span className="cmd-current">当前</span>}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => {
+              // 命令表开着时，上下键选命令、回车执行、Esc 关掉；都不落到输入框的默认行为上。
+              if (cmdOpen && cmdMatches.length > 0) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setCmdIndex(i => (i + 1) % cmdMatches.length); return }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setCmdIndex(i => (i - 1 + cmdMatches.length) % cmdMatches.length); return }
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runCommand(cmdIndex); return }
+              }
+              if (cmdOpen && e.key === 'Escape') { e.preventDefault(); setInput(''); return }
               const wantsSend = sendKey === 'ctrl-enter'
                 ? (e.ctrlKey || e.metaKey)
                 : !e.ctrlKey && !e.metaKey
@@ -1456,7 +1731,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                 void send()
               }
             }}
-            placeholder={!hasModels ? '本机没有可用模型，请先去模型库下载…' : loaded.length === 0 && boundModel.length === 0 ? '先在「我的模型」启动一份模型，再回来发消息…' : (agentMode ? (planOnly ? '描述任务，先看再给计划（这一步不会改文件）' : (profile === 'office' ? '描述任务，例如：把工作目录里的笔记整理成一份周报' : '描述任务，例如：读一下工作目录，写一份 README')) : '输入消息，或附一张图让模型看看…')}
+            placeholder={!hasModels ? '本机没有可用模型，请先去模型库下载…' : loaded.length === 0 && boundModel.length === 0 ? '先在「我的模型」启动一份模型，再回来发消息…' : (agentMode ? (planOnly ? '描述任务，先看再给计划（这一步不会改文件）' : (profile === 'office' ? '描述任务，例如：把工作目录里的笔记整理成一份周报' : '描述任务，例如：读一下工作目录，写一份 README')) : '输入消息；打 / 切换模式或附图')}
             aria-label="消息输入"
           />
           <div className="composer-foot" role={announce ? 'status' : undefined} aria-live={announce ? 'polite' : 'off'} aria-label="本次执行的状态">
@@ -1468,34 +1743,20 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               hidden
               onChange={e => { void addImageFiles(e.target.files); e.target.value = '' }}
             />
-            <button
-              type="button"
-              className="attach-btn"
-              disabled={sending || images.length >= MAX_IMAGES}
-              title={`附图（最多 ${MAX_IMAGES} 张，单张 8 MB）`}
-              aria-label="添加图片"
-              onClick={() => imageInputRef.current?.click()}
-            >
-              <ImagePlus size={15} />
-            </button>
-            <button type="button" className={`strip-chip ${agentMode ? 'accent' : ''}`} onClick={() => { if (!sending) { setAgentMode(v => !v); setTimeline([]); setProcessAt(-1); setTodo([]) } }} title={agentMode ? '关闭任务模式：这一句只是聊天' : '打开任务模式：由当前形态的 agent 分步执行'}>
-              <Wrench />{agentMode ? '任务' : '纯对话'}
-            </button>
-            <span className="strip-chip accent" title={profile === 'office' ? '办公 agent：只读写工作区文件，不执行任何命令' : '编程 agent：读写文件并按白名单执行命令'}>
-              {profile === 'office' ? '办公' : '编程'}
+            {/* 模式与附图都收进了「/」命令表；形态开关在标题栏左上角。底部只留状态提示。 */}
+            <span className={`strip-chip ${agentMode ? 'accent' : ''}`} data-tip={agentMode ? '任务模式：这一句由 agent 分步执行，会读写文件。打 /对话 切回纯对话。' : '纯对话：这一句只是聊天，不碰文件。打 /任务 让 agent 分步执行。'}>
+              {agentMode ? '任务' : '纯对话'}
             </span>
+            {images.length > 0 && (
+              <span className="strip-chip" data-tip={`已附 ${images.length} 张图；打 /图片 继续加`}>已附 {images.length} 张图</span>
+            )}
             {agentMode && (
-              <button type="button" className={`strip-chip ${planOnly ? 'plan' : approvedPlan ? 'accent' : ''}`} onClick={() => { if (!sending) { const next = !planOnly; setPlanOnly(next); try { localStorage.setItem('tianshu.agentPlanOnly', next ? '1' : '0') } catch { /* 忽略存储失败 */ } } }} title={planOnly ? '只读计划态：写盘与命令在执行器就被拒，只准写那一份计划文件' : '点击切到只读计划：先看再给计划，这一步不会改文件'}>
+              <button type="button" className={`strip-chip ${planOnly ? 'plan' : approvedPlan ? 'accent' : ''}`} onClick={() => { if (!sending) { const next = !planOnly; setPlanOnly(next); try { localStorage.setItem('tianshu.agentPlanOnly', next ? '1' : '0') } catch { /* 忽略存储失败 */ } } }} data-tip={planOnly ? '只读计划态：写盘与命令在执行器就被拒，只准写那一份计划文件' : '点击切到只读计划：先看再给计划，这一步不会改文件'}>
                 {planOnly ? '只读计划 · 不会改文件' : approvedPlan ? '按已批准的计划' : '写入需确认'}
               </button>
             )}
-            {goal && (
-              <span className={`strip-chip ${goal.state === 'active' && !goalSuspended ? 'accent' : goal.state === 'blocked' || goalSuspended ? 'warn' : ''}`} title={goalSuspended ? '这一轮是只读计划：不消耗目标轮次与 token，也不自动续跑。计划批准后照常推进。' : goal.objective}>
-                <Target />目标 {goal.turns.used}{goal.turns.limit ? `/${goal.turns.limit}` : ''} 轮{goalSuspended ? ' · 本轮不推进' : ''}
-              </span>
-            )}
             {subtasks.some(item => item.status === 'running') && (
-              <span className="strip-chip accent" title="子任务在跑。推理是一次一份，多个子体排队是正常现象">
+              <span className="strip-chip accent" data-tip="子任务在跑。推理是一次一份，多个子体排队是正常现象">
                 <Bot />{subtasks.filter(item => item.status === 'running').length} 个子任务
               </span>
             )}
@@ -1507,17 +1768,17 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                 value={chosenModel}
                 onChange={e => setChosenModel(e.target.value)}
                 aria-label="从已启动的模型里选一份"
-                title={`本机同时驻留了 ${loaded.length} 份模型，先指定这个会话用哪一份`}
+                data-tip={`本机同时驻留了 ${loaded.length} 份模型，先指定这个会话用哪一份`}
               >
                 <option value="">选择已启动的模型…</option>
                 {loaded.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             ) : (
-              <button type="button" className={`strip-chip ${boundModel ? 'locked' : 'warn'}`} data-guide="chat-model" onClick={event => onOpenModels(event.currentTarget)} title={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}>
+              <button type="button" className={`strip-chip ${boundModel ? 'locked' : 'warn'}`} data-guide="chat-model" onClick={event => onOpenModels(event.currentTarget)} data-tip={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}>
                 <Lock />{chipLabel}
               </button>
             )}
-            <span className="note">{input.length} / 8192</span>
+            <span className="strip-num" data-tip="已输入字数 / 上下文预算">{input.length} / {contextBudget}</span>
             <button className="send-btn" disabled={!canSend} onClick={() => void send()} aria-label="发送"><ArrowUp /></button>
           </div>
         </div>
@@ -1533,7 +1794,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           role="separator"
           aria-orientation="vertical"
           aria-label="拖动调整右栏宽度"
-          title="拖动调整宽度；点右侧按钮可收起"
+          data-tip="拖动调整宽度；点右侧按钮可收起"
         />
       ) : null}
 
@@ -1544,9 +1805,9 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       {(!inspectorOpen || !inspectorFits) ? (
         <aside className="chat-col inspector-rail">
           {/* 窄窗不再禁用入口：点开就是浮层。宽窗才是展开固定右栏。 */}
-          <button className="btn ghost icon sm" title={inspectorFits ? '展开右栏' : '打开右栏浮层（窗口较窄）'} aria-label="展开右栏" aria-expanded={inspectorFits ? inspectorOpen : drawerMode} onClick={() => openInspector()}><PanelRightOpen /></button>
-          <button className="btn ghost icon sm" title={inspectorFits ? '工作区' : '打开工作区浮层'} aria-label="打开工作区" onClick={() => openInspector('workspace')}><FolderTree /></button>
-          <button className="btn ghost icon sm" title={inspectorFits ? '概览' : '打开概览浮层'} aria-label="打开概览" onClick={() => openInspector('overview')}><Bot /></button>
+          <button className="btn ghost icon sm" data-tip={inspectorFits ? '展开右栏' : '打开右栏浮层（窗口较窄）'} aria-label="展开右栏" aria-expanded={inspectorFits ? inspectorOpen : drawerMode} onClick={() => openInspector()}><PanelRightOpen /></button>
+          <button className="btn ghost icon sm" data-tip={inspectorFits ? '工作区' : '打开工作区浮层'} aria-label="打开工作区" onClick={() => openInspector('workspace')}><FolderTree /></button>
+          <button className="btn ghost icon sm" data-tip={inspectorFits ? '概览' : '打开概览浮层'} aria-label="打开概览" onClick={() => openInspector('overview')}><Bot /></button>
         </aside>
       ) : null}
 
@@ -1558,231 +1819,59 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         inert={drawerLeaving}
         aria-label="右侧工作区"
       >
-        {/* 右栏顶部两个视图：概览（会话指标、记忆、目标、工具边界）与工作区（文件 / 预览 / 变更）。
+        {/* 右栏顶部三个视图：概览（会话指标与待办）、工作区（文件 / 预览 / 变更）、记忆。
             工作区只读：任何写回仍然只能走 agent 的写工具与确认。 */}
         <div className="ws-switch" role="tablist" aria-label="右栏视图">
           <button role="tab" aria-selected={rightView === 'overview'} className={rightView === 'overview' ? 'on' : ''} onClick={() => changeRightView('overview')}><Bot />概览</button>
           <button role="tab" aria-selected={rightView === 'workspace'} className={rightView === 'workspace' ? 'on' : ''} onClick={() => changeRightView('workspace')} data-guide="chat-workspace"><FolderTree />工作区</button>
+          <button role="tab" aria-selected={rightView === 'memory'} className={rightView === 'memory' ? 'on' : ''} onClick={() => changeRightView('memory')}><Brain />记忆</button>
           <span className="grow" />
-          <button className="btn ghost icon sm" title="收起右栏" aria-label="收起右栏" onClick={closeInspector}><PanelRightClose /></button>
+          <button className="btn ghost icon sm" data-tip="收起右栏" aria-label="收起右栏" onClick={closeInspector}><PanelRightClose /></button>
         </div>
 
         {rightView === 'workspace' && <WorkspacePanel active toast={toast} tasks={subtasks} goal={goal} />}
+        {rightView === 'memory' && (
+          <section className="inspector-card">
+            <div className="inspector-title">记忆</div>
+            <MemoryBody memory={memory} sending={sending} onForgetNote={forgetNote} onForgetSession={forgetSessionMemory} />
+          </section>
+        )}
 
         <div hidden={rightView !== 'overview'}>
         <section className="inspector-card">
           <div className="inspector-title">当前会话 <span className="chip accent">实时</span></div>
-          <div className="metric-grid">
-            <div className="metric"><div className="metric-label">消息</div><div className="metric-value">{metrics.events}</div></div>
-            <div className="metric"><div className="metric-label">上下文</div><div className="metric-value" style={{ fontSize: 'calc(13px * var(--ui-font-scale, 1))' }}>{metrics.context}</div></div>
-            <div className="metric"><div className="metric-label">工具调用</div><div className="metric-value" style={{ fontSize: 'calc(14px * var(--ui-font-scale, 1))' }}>{metrics.tools}</div></div>
-            <div className="metric"><div className="metric-label">待办</div><div className="metric-value" style={{ fontSize: 'calc(14px * var(--ui-font-scale, 1))' }}>{metrics.todo}</div></div>
+          <div className="route-line" style={{ overflowWrap: 'anywhere' }}>{effectiveModel || (hasModels ? '未启动（去「我的模型」启动）' : '未检测到可用模型')}</div>
+          <div className="route-detail">
+            {models?.backend || '正在探测本机后端…'}
+            {windowInfo
+              ? ` · 窗口 ${windowInfo.actual ?? windowInfo.planned}${windowInfo.actual !== null && windowInfo.actual !== windowInfo.planned ? `（要的是 ${windowInfo.planned}）` : ''} · 预算 ${windowInfo.budget}`
+              : ''}
           </div>
+          {windowInfo?.note && (
+            <div className="route-detail" style={{ color: 'var(--warn)' }}>{windowInfo.note}</div>
+          )}
           <div className="divider" />
-          <div className="route-line">{models?.backend || '正在探测本机后端…'}</div>
-          <div className="route-detail">{models?.backendDetail || '优先复用本机 Ollama；其次连接本机 Edge0；均不可用时回退至内置 llama.cpp。'}</div>
+          <div className="metric-grid metric-grid-three">
+            <div className="metric"><div className="metric-label">消息</div><div className="metric-value">{metrics.events}</div></div>
+            <div className="metric"><div className="metric-label">上下文</div><div className="metric-value metric-value-sm">{metrics.context}</div></div>
+            <div className="metric"><div className="metric-label">工具调用</div><div className="metric-value metric-value-sm">{metrics.tools}</div></div>
+          </div>
         </section>
 
         <section className="inspector-card">
           <div className="inspector-title">任务待办</div>
           {todo.length === 0
-            ? <div className="route-detail">打开任务模式后，模型会先把要做的事列在这里，每完成一步更新状态。</div>
+            ? <div className="route-detail">还没有待办；打开任务模式后模型会列在这里。</div>
             : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="todo-list">
                 {todo.map(item => (
-                  <div key={item.index} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'calc(12.5px * var(--ui-font-scale, 1))' }}>
-                    <span style={{ color: item.status === 'completed' ? 'var(--accent)' : 'var(--text-3)', flex: 'none' }}>{todoMark[item.status]}</span>
-                    <span style={{ color: item.status === 'completed' ? 'var(--text-3)' : 'var(--text)', textDecoration: item.status === 'completed' ? 'line-through' : 'none' }}>{item.content}</span>
+                  <div key={item.index} className={`todo-row${item.status === 'completed' ? ' is-done' : ''}`}>
+                    <span className="todo-mark">{todoMark[item.status]}</span>
+                    <span className="todo-text">{item.content}</span>
                   </div>
                 ))}
               </div>
             )}
-        </section>
-
-        {agentMode && (
-          <section className="inspector-card">
-            <div className="inspector-title">记忆</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div>
-                <div className="route-detail" style={{ marginBottom: 6 }}>你让我记住的</div>
-                {(memory?.notes.workspace.length || 0) + (memory?.notes.global.length || 0) === 0
-                  ? <div className="route-detail">还没有。以「记住：……」开头发一句就会长期记住，对所有会话生效；写「记住：所有项目：……」则对每个工作目录生效。</div>
-                  : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {memory!.notes.workspace.map((text, index) => (
-                        <div key={`w-${index}`} style={memoryRowStyle}>
-                          <span style={memoryScopeStyle}>本目录</span>
-                          <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{text}</span>
-                          <button type="button" className="btn ghost icon sm" aria-label="忘掉这条" disabled={sending} onClick={() => void forgetNote('workspace', text)}><X /></button>
-                        </div>
-                      ))}
-                      {memory!.notes.global.map((text, index) => (
-                        <div key={`g-${index}`} style={memoryRowStyle}>
-                          <span style={memoryScopeStyle}>所有项目</span>
-                          <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{text}</span>
-                          <button type="button" className="btn ghost icon sm" aria-label="忘掉这条" disabled={sending} onClick={() => void forgetNote('global', text)}><X /></button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-              </div>
-              <div className="divider" />
-              <div>
-                <div className="route-detail" style={{ marginBottom: 6 }}>会话记忆</div>
-                <div className="route-detail" style={{ marginBottom: 8 }}>一个会话一份、按工作目录隔开，只记程序核实过的进度：改过哪些文件、跑过哪些命令、哪些路没走通。模型自己写不了。</div>
-                {!memory?.sessions.length
-                  ? <div className="route-detail">还没有。做过一次任务之后，这里会出现它的记录。</div>
-                  : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {memory!.sessions.slice(0, 6).map(item => (
-                        <details key={item.key} style={{ borderRadius: 'calc(8px * var(--radius-scale, 1))', background: 'var(--surface-soft)', padding: '6px 8px' }}>
-                          <summary style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', listStyle: 'none', fontSize: 'calc(12.5px * var(--ui-font-scale, 1))' }}>
-                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.task}>{item.task || '（没有记下任务）'}</span>
-                            <span style={{ fontSize: 'calc(11px * var(--ui-font-scale, 1))', color: 'var(--text-3)', flex: 'none' }}>{memoryTime(item.updatedAt)}</span>
-                            <button
-                              type="button"
-                              className="btn ghost icon sm"
-                              aria-label="删掉这份会话记忆"
-                              disabled={sending}
-                              onClick={event => { event.preventDefault(); void forgetSessionMemory(item.key) }}
-                            ><X /></button>
-                          </summary>
-                          <div style={{ marginTop: 6, fontSize: 'calc(12px * var(--ui-font-scale, 1))', color: 'var(--text-2)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <span>改动 {item.changed.length} 处{item.changed.length ? '：' + item.changed.map(line => line.split('@')[0]).join('、') : ''}</span>
-                            <span>命令 {item.commands.length} 条{item.commands.length ? '：' + item.commands.join('；') : ''}</span>
-                            {item.deadEnds.length > 0 && <span>没走通：{item.deadEnds.join('；')}</span>}
-                          </div>
-                        </details>
-                      ))}
-                    </div>
-                  )}
-              </div>
-            </div>
-          </section>
-        )}
-
-        <section className="inspector-card">
-          <div className="inspector-title">
-            目标
-            {goal && <span className={`chip ${goal.state === 'active' ? 'accent' : goal.state === 'complete' ? 'success' : goal.state === 'blocked' ? 'warn' : ''}`}>{goal.stateLabel}</span>}
-            {!goal && <span className="chip">未设定</span>}
-          </div>
-
-          {!goal && !goalOpen && (
-            <div className="route-detail" style={{ lineHeight: 1.7 }}>
-              给一件要好几轮才能做完的事设一个目标：内核会按轮次、token、墙钟三笔预算记账，
-              用尽就停下来等你，而不是假装做完。暂停后重启栖坞不会自己接着跑。
-              <div style={{ marginTop: 8 }}>
-                <button className="btn ghost sm" disabled={sending} onClick={() => { setGoalOpen(true); setEvidence([]) }}><Target />设定目标</button>
-              </div>
-            </div>
-          )}
-
-          {!goal && goalOpen && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <textarea
-                value={goalDraft}
-                onChange={e => setGoalDraft(e.target.value)}
-                placeholder="要达成什么，一句话，能验收。例如：把 notes/ 里的记录整理成一份周报"
-                style={{ minHeight: 60 }}
-                aria-label="目标"
-              />
-              <textarea
-                value={goalAcceptance}
-                onChange={e => setGoalAcceptance(e.target.value)}
-                placeholder={'验收标准，一行一条（留空则完成只能由你确认）\n例如：周报文件存在\n覆盖最近七天'}
-                style={{ minHeight: 56 }}
-                aria-label="验收标准"
-              />
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 'calc(12.5px * var(--ui-font-scale, 1))', color: 'var(--text-2)' }}>
-                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>轮次
-                  <input type="number" min={1} max={50} value={goalTurns} onChange={e => setGoalTurns(Number(e.target.value) || 10)} style={{ width: 56 }} />
-                </label>
-                <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>分钟
-                  <input type="number" min={1} max={240} value={goalMinutes} onChange={e => setGoalMinutes(Number(e.target.value) || 25)} style={{ width: 60 }} />
-                </label>
-                <span className="grow" />
-                <button className="btn ghost sm" onClick={() => { setGoalOpen(false); setGoalDraft(''); setGoalAcceptance('') }}>取消</button>
-                <button className="btn primary sm" disabled={!goalDraft.trim() || sending} onClick={() => void applyGoal('declare')}>设定</button>
-              </div>
-              <div className="route-detail">token 预算默认不设：多数本地后端不逐次回报用量，硬设一个数只会显示成「还剩很多」这种假话。</div>
-            </div>
-          )}
-
-          {goal && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 'calc(13px * var(--ui-font-scale, 1))', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{goal.objective}</div>
-              {goal.acceptance.length > 0 && (
-                <div className="route-detail">
-                  验收 {goal.acceptance.length} 条：{goal.acceptance.join('；')}
-                </div>
-              )}
-              {goal.acceptance.length === 0 && (
-                <div className="route-detail" style={{ color: 'var(--warn)' }}>没有验收标准：内核不会替你说「目标达成」，完成只能由你确认。</div>
-              )}
-              <div className="metric-grid">
-                <div className="metric"><div className="metric-label">轮次</div><div className="metric-value">{goal.turns.used}{goal.turns.limit ? `/${goal.turns.limit}` : ''}</div></div>
-                <div className="metric"><div className="metric-label">墙钟</div><div className="metric-value" style={{ fontSize: 'calc(15px * var(--ui-font-scale, 1))' }}>{goal.minutesUsed}{goal.wallClock.limit ? `/${goal.wallClock.limit} 分` : ' 分'}</div></div>
-                <div className="metric"><div className="metric-label">token</div><div className="metric-value" style={{ fontSize: 'calc(15px * var(--ui-font-scale, 1))' }}>{goal.tokens.used}{goal.tokens.limit ? `/${goal.tokens.limit}` : ''}</div></div>
-                <div className="metric"><div className="metric-label">没进展</div><div className="metric-value" style={{ fontSize: 'calc(15px * var(--ui-font-scale, 1))' }}>{goal.noProgressRounds} 轮</div></div>
-              </div>
-              {goal.state === 'blocked' && (
-                <div className="route-detail" style={{ color: 'var(--warn)', lineHeight: 1.6 }}>
-                  被挡住：{goal.blockedReason}
-                  <div style={{ marginTop: 4 }}>先放宽预算或改写目标再继续——直接点继续只会以同样的原因再停一次。</div>
-                </div>
-              )}
-              {goalError && <div className="route-detail" style={{ color: 'var(--danger)' }}>{goalError}</div>}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {goal.state === 'active' && <button className="btn ghost sm" disabled={sending} onClick={() => void applyGoal('pause')}>暂停</button>}
-                {(goal.state === 'paused' || goal.state === 'blocked') && (
-                  <button className="btn sm" disabled={sending} onClick={() => void applyGoal('resume', { relaxBudget: goalTurns !== goal.turns.used || goal.state === 'paused' })}>继续</button>
-                )}
-                {goal.state !== 'complete' && (
-                  <button className="btn ghost sm" disabled={sending || evidence.length !== goal.acceptance.length} onClick={() => void applyGoal('complete', { evidence })}>标记完成</button>
-                )}
-                <button className="btn ghost sm" disabled={sending} onClick={() => void applyGoal('clear')}>清除</button>
-                <span className="grow" />
-                <span className="route-detail">v{goal.version}</span>
-              </div>
-              {goal.acceptance.length > 0 && goal.state !== 'complete' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div className="route-detail">「标记完成」要逐条给证据——模型自己说做完了不算。</div>
-                  {goal.acceptance.map((item, index) => (
-                    <input
-                      key={`${item}-${index}`}
-                      value={evidence[index] ?? ''}
-                      onChange={e => setEvidence(prev => { const next = [...prev]; next[index] = e.target.value; return next })}
-                      placeholder={`证据：${item}`}
-                      aria-label={`验收证据 ${index + 1}`}
-                      style={{ fontSize: 'calc(12.5px * var(--ui-font-scale, 1))' }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        <section className="inspector-card">
-          <div className="inspector-title">当前模型</div>
-          <div className="route-line" style={{ overflowWrap: 'anywhere' }}>{effectiveModel || (hasModels ? '未启动（去「我的模型」启动）' : '未检测到可用模型')}</div>
-          <div className="route-detail">
-            {windowInfo
-              ? `窗口 ${windowInfo.actual ?? windowInfo.planned}${windowInfo.actual !== null && windowInfo.actual !== windowInfo.planned ? `（要的是 ${windowInfo.planned}）` : ''} · 对话预算 ${windowInfo.budget} · 单次回复上限 ${windowInfo.maxReply} · `
-              : '上下文在开跑时按模型确定 · '}
-            仅在本机运行 · 不调用云端 API
-          </div>
-          {windowInfo?.note && (
-            <div className="route-detail" style={{ marginTop: 6, color: 'var(--warn)', lineHeight: 1.6 }}>{windowInfo.note}</div>
-          )}
-        </section>
-
-        <section className="inspector-card">
-          <div className="inspector-title">工具边界</div>
-          <div className="route-detail" style={{ lineHeight: 1.7 }}>
-            读写只限工作目录；读操作直接放行，写文件、改文件与执行命令逐次确认；命令只走随包白名单，不支持管道与拼接。编译与测试可以放后台跑，任务结束时还在跑的一律回收。
-          </div>
         </section>
         </div>
       </aside>
@@ -1834,22 +1923,11 @@ function ConfirmDialog({ request, onDecide }: {
   if (!present || !last.current) return null
   const current = last.current
   return createPortal(
-    <div
-      ref={setRef(0)}
-      inert={leaving}
-      style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,.32)', display: 'flex',
-        alignItems: 'center', justifyContent: 'center', zIndex: 40,
-      }}>
-      <div
-        ref={setRef(1)}
-        style={{
-          width: 'min(560px, 92vw)', background: 'var(--surface-raised)', borderRadius: 'calc(14px * var(--radius-scale, 1))',
-          padding: '18px 20px', boxShadow: '0 18px 48px rgba(0,0,0,.22)',
-        }}>
-        <div style={{ fontWeight: 600, fontSize: 'calc(15px * var(--ui-font-scale, 1))', marginBottom: 8 }}>{current.title}</div>
-        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 'calc(12.5px * var(--ui-font-scale, 1))', margin: '0 0 14px', color: 'var(--text-2)', maxHeight: '38vh', overflow: 'auto' }}>{current.detail}</pre>
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+    <div className="confirm-scrim" ref={setRef(0)} inert={leaving}>
+      <div className="confirm-dialog" ref={setRef(1)} role="alertdialog" aria-modal="true" aria-label={current.title}>
+        <div className="confirm-title">{current.title}</div>
+        <pre className="confirm-detail">{current.detail}</pre>
+        <div className="confirm-actions">
           <button className="btn ghost sm" onClick={() => { void onDecide(false, 'once') }}>拒绝</button>
           {current.kind !== 'execute' && (
             <button className="btn ghost sm" onClick={() => { void onDecide(true, 'session') }}>本会话都允许</button>

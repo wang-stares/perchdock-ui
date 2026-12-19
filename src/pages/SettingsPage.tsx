@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
-  AlertCircle, ArrowRight, Bell, Check, ChevronDown, ChevronRight, Clock, Compass, Copy, Download,
+  AlertCircle, ArrowRight, Bell, Check, ChevronDown, ChevronRight, Clock, Copy, Download,
   ExternalLink, FileText, FolderOpen, Gauge, Keyboard, Layers, Megaphone,
-  Monitor, Moon, Palette, PanelLeftClose, PanelLeftOpen, RefreshCw, RotateCcw, Search, SlidersHorizontal, Sparkles,
+  Monitor, Moon, Palette, RefreshCw, RotateCcw, Search, SlidersHorizontal, Sparkles,
   Sun, Trash2, Upload, Waves, X,
 } from 'lucide-react'
 import { api, agentApi, getRuntimeVersion } from '../api'
@@ -10,84 +10,28 @@ import { releaseHistory, releaseHistoryStable, type ReleaseHistoryItem, type Rel
 import { APP_VERSION } from '../version'
 import type {
   AgentMemoryInfo, AppSettings, AutostartState, DiagnosticLogStatus, Edge0State, GpuRuntimeState, HardwareProfile,
-  ModelDirectoryState, ModelSourcesState, StorageOverview, UpdateCheck, UpdateOutcome,
+  ModelDirectoryState, ModelSourcesState, PageKey, StorageOverview, UpdateCheck, UpdateOutcome,
 } from '../types'
 import { formatBytes, formatReleaseDate, noteLines, useUpdateDownload } from '../components/UpdatePanel'
 import { BrandMark } from '../components/BrandMark'
 import { FontLibrary } from '../components/FontLibrary'
 import { AppearancePreview } from '../components/AppearancePreview'
-import { ThemeIcon, StartupIcon, ChatIcon, FontIcon, ModelIcon, StorageIcon, AgentIcon, UpdateIcon, LogIcon, AboutIcon, AccessibilityIcon } from '../components/SettingsIcons'
+import { GuideChecklist, guideProgress, type GuideSignals } from '../components/Guide'
+import { ThemeIcon, StartupIcon, ChatIcon, FontIcon, ModelIcon, StorageIcon, AgentIcon, UpdateIcon, LogIcon, AboutIcon, AccessibilityIcon, GuideIcon } from '../components/SettingsIcons'
 import { defaultTintStrength, tintPresets, tintSolids, tintSwatchGroups } from '../theme/tint'
 import { accentPresets, onAccent } from '../theme/accent'
 import { appearancePresets, defaultAppearance, exportAppearance, parseAppearance } from '../theme/presets'
+import { ConfirmDialog, NumberField } from '../components/SettingsControls'
+import type { SettingsSaveStatus } from '../types'
 
-type SettingsGroupId = 'appearance' | 'accessibility' | 'startup' | 'inference' | 'storage' | 'agent' | 'chat' | 'fonts' | 'update' | 'diagnostics' | 'about'
-type SettingsSection = SettingsGroupId | 'about' | 'updates'
-/** 左栏的五个一级分类：按「用户想改什么」分组，而不是按功能模块分组。 */
-type SettingsModuleId = 'look' | 'behavior' | 'model' | 'data' | 'maintenance'
-
-const sectionMeta: Record<SettingsSection, { eyebrow: string; title: string; description: string }> = {
-  appearance: {
-    eyebrow: 'Appearance & theme',
-    title: '外观与主题',
-    description: '顶部实时预览会跟着一起变。主题预设与导入导出、主题与定时切换、界面色板（预设或自定义种子色）、窗口材质与通透度、圆角、界面密度与字号、深浅分套强调色、对比度、代码块配色和页面动画；切换立即生效。',
-  },
-  accessibility: {
-    eyebrow: 'Accessibility',
-    title: '无障碍',
-    description: '为不同视力、动作与阅读习惯准备的辅助选项。高对比和减少动态效果与「外观与主题」共用同一个开关，两处改哪边都会同步；其余选项默认关闭，打开后立即生效。',
-  },
-  startup: {
-    eyebrow: 'Startup & window',
-    title: '启动与窗口',
-    description: '启动页动画、启动后落点、关闭窗口与登录自启。登录自启可以只在托盘里待命，不抢当前窗口。',
-  },
-  inference: {
-    eyebrow: 'Models & inference',
-    title: '模型与推理',
-    description: '推理后端、设备信息、显卡加速、内置推理高级参数、Edge0 连接与模型来源。高级参数改动要重启模型才生效。',
-  },
-  storage: {
-    eyebrow: 'Storage & downloads',
-    title: '存储与数据',
-    description: '数据与模型目录、磁盘占用、更新缓存与日志清理，以及下载并发、限速和完成通知。',
-  },
-  agent: {
-    eyebrow: 'Agent & network',
-    title: 'Agent 与联网',
-    description: '代理联网读取网页的授权，以及本机记忆的概览与清空。审计日志和项目经验不会被这里的按钮删掉。',
-  },
-  chat: {
-    eyebrow: 'Chat & input',
-    title: '对话与输入',
-    description: '发送键、阅读字号、长行换行和默认 Agent 形态。字号只改对话阅读区，不影响设置页与导航。',
-  },
-  fonts: {
-    eyebrow: 'Font library',
-    title: '字体库',
-    description: '浏览、预览和按需下载多语言字体，或上传自己的字体。字体只作用于对话阅读区，界面继续使用系统字体。',
-  },
-  update: {
-    eyebrow: 'Updates & release notes',
-    title: '更新与公告',
-    description: '启动检查、自动下载、增量更新、正式版 / 测试版通道、诊断与当前版本；更新公告在左栏「更新公告」分区单独打开。',
-  },
-  diagnostics: {
-    eyebrow: 'Logs & diagnostics',
-    title: '日志与诊断',
-    description: '按需开启本地诊断日志，实时记录启动、更新、模型、对话与异常；按天数或总量自动清理。日志只留在本机，不会上传。',
-  },
-  about: {
-    eyebrow: 'About',
-    title: '关于栖坞',
-    description: '版本信息、应用框架、设计规范与上手清单。',
-  },
-  updates: {
-    eyebrow: 'Release notes',
-    title: '更新公告',
-    description: '收录 v1.0.0 起每个版本的完整公告。当前版本置顶，历史版本按主版本分组；只读，随安装包发布。',
-  },
-}
+type SettingsPageId =
+  | 'appearance' | 'accessibility'
+  | 'chat-input' | 'chat-reading' | 'fonts' | 'agent'
+  | 'backend' | 'recommendations' | 'sources' | 'inference-advanced'
+  | 'downloads' | 'storage'
+  | 'startup' | 'diagnostics'
+  | 'update' | 'release-notes' | 'about-guide'
+type SettingsModuleId = 'look' | 'chat' | 'model' | 'data' | 'system' | 'maintenance'
 
 /** 设置详情页的第三层：小节标题。标题只在这张表里写一次，卡片与本页目录共用，两处不会漂移。 */
 const BLOCKS = {
@@ -104,10 +48,12 @@ const BLOCKS = {
   'startup-window': '窗口行为',
   'startup-autostart': '登录自启',
   'chat-input': '输入与显示',
+  'chat-reading': '阅读与工作显示',
   'chat-agent': '默认形态',
   'inference-backend': '后端与设备',
   'inference-gpu': '显卡加速',
   'inference-advanced': '内置推理高级参数',
+  'inference-weights': '模型下载与权重',
   'inference-edge0': 'Edge0 · 无界方舟',
   'inference-sources': '模型来源',
   'storage-dirs': '目录与清理',
@@ -124,62 +70,43 @@ const BLOCKS = {
 
 type BlockId = keyof typeof BLOCKS
 
-/** 每个分类的小节顺序：本页目录按它渲染，顺序与页面里的排布一致；没有小节的分类不出目录。 */
-const sectionBlocks: Record<SettingsSection, BlockId[]> = {
-  appearance: ['appearance-theme', 'appearance-palette', 'appearance-window', 'appearance-accent', 'appearance-contrast', 'appearance-motion'],
-  accessibility: ['a11y-vision', 'a11y-operate', 'a11y-read'],
-  startup: ['startup-launch', 'startup-window', 'startup-autostart'],
-  inference: ['inference-backend', 'inference-gpu', 'inference-advanced', 'inference-edge0', 'inference-sources'],
-  storage: ['storage-dirs', 'storage-download', 'storage-reset'],
-  agent: ['agent-network', 'agent-memory'],
-  chat: ['chat-input', 'chat-agent'],
-  fonts: [],
-  update: ['update-auto', 'update-state'],
-  diagnostics: ['diagnostics-record', 'diagnostics-view'],
-  about: ['about-info'],
-  updates: [],
+type SettingsIcon = (props: { size?: number }) => ReactNode
+
+const pageMeta: Record<SettingsPageId, { title: string; description: string; icon: SettingsIcon }> = {
+  appearance: { title: '外观与主题', description: '主题、色板、材质、版式与强调色；改动立即生效。', icon: ThemeIcon },
+  accessibility: { title: '无障碍', description: '为视力、动作、键盘导航和阅读习惯提供辅助选项。', icon: AccessibilityIcon },
+  'chat-input': { title: '对话与输入', description: '发送快捷键与启动时默认的 Agent 形态。', icon: ChatIcon },
+  'chat-reading': { title: '阅读与工作显示', description: '消息、步骤、代码和长文的阅读方式；立即生效。', icon: ChatIcon },
+  fonts: { title: '字体库', description: '浏览、下载和上传对话阅读字体；界面仍使用系统字体。', icon: FontIcon },
+  agent: { title: 'Agent 与记忆', description: '联网读取授权，以及本机记忆的概览与清理。', icon: AgentIcon },
+  backend: { title: '后端与设备', description: '推理后端、硬件预算、显卡加速与 Edge0 连接。', icon: ModelIcon },
+  recommendations: { title: '模型选择与推荐', description: '量化档位、推荐偏好、评估口径与显存相关的高级策略。', icon: SlidersHorizontal },
+  sources: { title: '模型来源', description: '模型目录与下载来源；开关会立即参与搜索和候选过滤。', icon: Download },
+  'inference-advanced': { title: '高级推理', description: '仅内置 llama.cpp 生效；修改后需保存并重启当前模型。', icon: Gauge },
+  downloads: { title: '下载与通知', description: '队列并发、限速、体积上限和完成提醒。', icon: Download },
+  storage: { title: '存储与重置', description: '本机目录、磁盘占用、缓存清理与恢复全部偏好。', icon: StorageIcon },
+  startup: { title: '启动与窗口', description: '启动页、默认落点、关闭行为与 Windows 登录自启。', icon: StartupIcon },
+  diagnostics: { title: '日志与诊断', description: '按需记录本机系统与对话日志，设置保留策略并查看最近内容。', icon: LogIcon },
+  update: { title: '更新', description: '检查与安装更新、更新通道和更新诊断。', icon: UpdateIcon },
+  'release-notes': { title: '版本公告', description: '当前版本与历史版本的完整公告，随安装包离线保存。', icon: Megaphone },
+  'about-guide': { title: '上手与关于', description: '四步上手清单、版本信息、许可与开源边界。', icon: AboutIcon },
 }
 
-/** 一级分类表：左栏的五个分组、搜索命中的分类标签都从这里来，改一处就够。 */
-const moduleMeta: Record<SettingsModuleId, {
-  title: string
-  sections: SettingsSection[]
-  icon: (props: { size?: number }) => ReactElement
-}> = {
-  look: {
-    title: '外观与阅读',
-    sections: ['appearance', 'fonts', 'accessibility'],
-    icon: ThemeIcon,
-  },
-  behavior: {
-    title: '启动与交互',
-    sections: ['startup', 'chat'],
-    icon: StartupIcon,
-  },
-  model: {
-    title: '模型与 Agent',
-    sections: ['inference', 'agent'],
-    icon: ModelIcon,
-  },
-  data: {
-    title: '数据与存储',
-    sections: ['storage'],
-    icon: StorageIcon,
-  },
-  maintenance: {
-    title: '更新与关于',
-    sections: ['update', 'updates', 'diagnostics', 'about'],
-    icon: UpdateIcon,
-  },
+const moduleMeta: Record<SettingsModuleId, { title: string; pages: SettingsPageId[]; icon: SettingsIcon }> = {
+  look: { title: '外观与无障碍', pages: ['appearance', 'accessibility'], icon: ThemeIcon },
+  chat: { title: '对话与 Agent', pages: ['chat-input', 'chat-reading', 'fonts', 'agent'], icon: ChatIcon },
+  model: { title: '模型与推理', pages: ['backend', 'recommendations', 'sources', 'inference-advanced'], icon: ModelIcon },
+  data: { title: '下载与数据', pages: ['downloads', 'storage'], icon: StorageIcon },
+  system: { title: '系统与诊断', pages: ['startup', 'diagnostics'], icon: StartupIcon },
+  maintenance: { title: '更新与帮助', pages: ['update', 'release-notes', 'about-guide'], icon: UpdateIcon },
 }
 
-const moduleOrder: SettingsModuleId[] = ['look', 'behavior', 'model', 'data', 'maintenance']
+const moduleOrder: SettingsModuleId[] = ['look', 'chat', 'model', 'data', 'system', 'maintenance']
+const allPages = Object.keys(pageMeta) as SettingsPageId[]
+const moduleOfPage = (page: SettingsPageId): SettingsModuleId =>
+  moduleOrder.find(id => moduleMeta[id].pages.includes(page)) ?? 'look'
 
-/** 分区属于哪个一级分类：左栏分组归属与搜索命中的分类标签都用它。 */
-const moduleOf = (section: SettingsSection): SettingsModuleId =>
-  moduleOrder.find(id => moduleMeta[id].sections.includes(section)) ?? 'maintenance'
-
-/** 小节标题：`card` 是整张卡片的标题，`group` 是长卡片内部的分段标题；id 供本页目录跳转。 */
+/** 小节标题：`card` 是整张卡片的标题，`group` 是长卡片内部的分段标题；id 供搜索与跳转定位。 */
 function BlockTitle({ id, hint, level = 'card' }: { id: BlockId; hint?: string; level?: 'card' | 'group' }) {
   const Tag = level === 'card' ? 'h3' : 'h4'
   return (
@@ -187,29 +114,6 @@ function BlockTitle({ id, hint, level = 'card' }: { id: BlockId; hint?: string; 
       <Tag className={`settings-block-title ${level}`} id={`settings-block-${id}`}>{BLOCKS[id]}</Tag>
       {hint && <p className="settings-block-hint">{hint}</p>}
     </>
-  )
-}
-
-/** 本页目录：把第三层直接摊在页首，点一下滚到对应小节；只有两节以上才出。 */
-function SectionToc({ ids, motion }: { ids: BlockId[]; motion: boolean }) {
-  if (ids.length < 2) return null
-  return (
-    <nav className="settings-toc" aria-label="本页目录">
-      <span className="settings-toc-label">本页目录</span>
-      {ids.map(id => (
-        <a
-          key={id}
-          className="chip settings-toc-chip"
-          href={`#settings-block-${id}`}
-          onClick={event => {
-            event.preventDefault()
-            document.getElementById(`settings-block-${id}`)?.scrollIntoView({ behavior: motion ? 'smooth' : 'auto', block: 'start' })
-          }}
-        >
-          {BLOCKS[id]}
-        </a>
-      ))}
-    </nav>
   )
 }
 
@@ -312,7 +216,7 @@ function AutostartSettings() {
     state.appPath && state.registeredPath.toLowerCase() !== state.appPath.toLowerCase()
 
   return (
-    <section className="settings-card settings-detail-card">
+    <section className="settings-card settings-detail-card" id="startup-autostart-panel">
       <BlockTitle id="startup-autostart" hint="写当前用户的 Run 键，不请求管理员权限。" />
       <div className="setting-row">
         <div className="setting-copy">
@@ -440,9 +344,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <AppearancePreview settings={settings} />
-
-        <BlockTitle id="appearance-theme" level="group" />
+        <BlockTitle id="appearance-theme" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">主题预设</div>
@@ -455,7 +357,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                   key={preset.id}
                   type="button"
                   className="btn ghost sm"
-                  title={preset.description}
+                  data-tip={preset.description}
                   onClick={() => {
                     setTransferError('')
                     setTransferNote(`已套用预设「${preset.name}」：${preset.description}`)
@@ -498,16 +400,27 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
         {transferNote && <div className="settings-callout">{transferNote}</div>}
         {transferError && <div className="settings-callout settings-callout-error">{transferError}</div>}
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-theme">
           <div className="setting-copy">
             <div className="setting-name">主题</div>
             <div className="setting-desc">跟随系统，固定浅色 / 深色，或按本地时间自动切换；切换后立即生效。</div>
           </div>
           <div className="segmented" role="group" aria-label="主题">
-            <button type="button" className={settings.theme === 'system' ? 'active' : ''} onClick={() => onChange({ theme: 'system' })}><Monitor size={12} /> 跟随系统</button>
-            <button type="button" className={settings.theme === 'light' ? 'active' : ''} onClick={() => onChange({ theme: 'light' })}><Sun size={12} /> 浅色</button>
-            <button type="button" className={settings.theme === 'dark' ? 'active' : ''} onClick={() => onChange({ theme: 'dark' })}><Moon size={12} /> 深色</button>
-            <button type="button" className={settings.theme === 'scheduled' ? 'active' : ''} onClick={() => onChange({ theme: 'scheduled' })}><Clock size={12} /> 定时</button>
+            <button aria-pressed={settings.theme === 'system'} type="button" className={settings.theme === 'system' ? 'active' : ''} onClick={() => onChange({ theme: 'system' })}><Monitor size={12} /> 跟随系统</button>
+            <button aria-pressed={settings.theme === 'light'} type="button" className={settings.theme === 'light' ? 'active' : ''} onClick={() => onChange({ theme: 'light' })}><Sun size={12} /> 浅色</button>
+            <button aria-pressed={settings.theme === 'dark'} type="button" className={settings.theme === 'dark' ? 'active' : ''} onClick={() => onChange({ theme: 'dark' })}><Moon size={12} /> 深色</button>
+            <button aria-pressed={settings.theme === 'scheduled'} type="button" className={settings.theme === 'scheduled' ? 'active' : ''} onClick={() => onChange({ theme: 'scheduled' })}><Clock size={12} /> 定时</button>
+          </div>
+        </div>
+
+        <div className="setting-row" id="setting-skin">
+          <div className="setting-copy">
+            <div className="setting-name">视觉皮肤</div>
+            <div className="setting-desc">墨色是默认语言：卡片近实心、层级靠描边。液态玻璃把面板画成白色通透玻璃：边缘带透镜折射与彩虹色散，贴轮廓一圈镜面亮边，导航选中项是一颗凸起的透镜气泡，圆角也更连续。皮肤与材质、色板、明暗都正交，可以任意叠加；玻璃要透出壁纸纹理，建议配亚克力或模糊。</div>
+          </div>
+          <div className="segmented" role="group" aria-label="视觉皮肤">
+            <button aria-pressed={settings.skin === 'ink'} type="button" className={settings.skin === 'ink' ? 'active' : ''} onClick={() => onChange({ skin: 'ink' })}><Palette size={12} /> 墨色</button>
+            <button aria-pressed={settings.skin === 'glass'} type="button" className={settings.skin === 'glass' ? 'active' : ''} onClick={() => onChange({ skin: 'glass' })}><Sparkles size={12} /> 液态玻璃</button>
           </div>
         </div>
 
@@ -541,7 +454,10 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         )}
 
-        <BlockTitle id="appearance-palette" level="group" />
+      </section>
+
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="appearance-palette" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">界面色板</div>
@@ -552,7 +468,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
               const light = tintSolids('light', preset.value, preset.seed, preset.strength)
               const dark = tintSolids('dark', preset.value, preset.seed, preset.strength)
               return (
-                <button
+                <button aria-pressed={settings.tint === preset.value}
                   key={preset.value}
                   type="button"
                   className={settings.tint === preset.value ? 'active' : ''}
@@ -566,7 +482,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                 </button>
               )
             })}
-            <button
+            <button aria-pressed={settings.tint === 'custom'}
               type="button"
               className={settings.tint === 'custom' ? 'active' : ''}
               onClick={chooseCustom}
@@ -600,7 +516,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                             type="button"
                             className={selected ? 'tint-swatch active' : 'tint-swatch'}
                             style={{ background: color.hex }}
-                            title={`${color.name} ${color.hex}`}
+                            data-tip={`${color.name} ${color.hex}`}
                             aria-label={`${color.name} ${color.hex}`}
                             aria-pressed={selected}
                             onClick={() => chooseSwatch(color.hex)}
@@ -618,6 +534,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                   <span>HEX</span>
                   <input
                     className="settings-hex"
+                    lang="en"
                     value={hexDraft}
                     aria-label="色板种子色 HEX"
                     spellCheck={false}
@@ -646,51 +563,44 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         )}
 
-        <BlockTitle id="appearance-window" level="group" />
+      </section>
+
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="appearance-window" hint="材质决定壁纸透出多少；圆角、密度与字号只改版式，不改结构。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">窗口材质</div>
             <div className="setting-desc">云母采用 Windows 11 原生色调，不显示壁纸纹理；云母 Alt 是标签页云母，底色更浅；亚克力会模糊壁纸并透出背景，为新安装默认；模糊是经典 Aero 毛玻璃；纯色模式不透视壁纸。系统不支持时自动回退到亚克力。</div>
           </div>
           <div className="segmented" role="group" aria-label="窗口材质">
-            <button type="button" className={settings.material === 'mica' ? 'active' : ''} onClick={() => onChange({ material: 'mica' })}><Waves size={12} /> 云母</button>
-            <button type="button" className={settings.material === 'mica-alt' ? 'active' : ''} onClick={() => onChange({ material: 'mica-alt' })}><Layers size={12} /> 云母 Alt</button>
-            <button type="button" className={settings.material === 'acrylic' ? 'active' : ''} onClick={() => onChange({ material: 'acrylic' })}><Layers size={12} /> 亚克力</button>
-            <button type="button" className={settings.material === 'blur' ? 'active' : ''} onClick={() => onChange({ material: 'blur' })}><Waves size={12} /> 模糊</button>
-            <button type="button" className={settings.material === 'solid' ? 'active' : ''} onClick={() => onChange({ material: 'solid' })}><Palette size={12} /> 纯色</button>
+            <button aria-pressed={settings.material === 'mica'} type="button" className={settings.material === 'mica' ? 'active' : ''} onClick={() => onChange({ material: 'mica' })}><Waves size={12} /> 云母</button>
+            <button aria-pressed={settings.material === 'mica-alt'} type="button" className={settings.material === 'mica-alt' ? 'active' : ''} onClick={() => onChange({ material: 'mica-alt' })}><Layers size={12} /> 云母 Alt</button>
+            <button aria-pressed={settings.material === 'acrylic'} type="button" className={settings.material === 'acrylic' ? 'active' : ''} onClick={() => onChange({ material: 'acrylic' })}><Layers size={12} /> 亚克力</button>
+            <button aria-pressed={settings.material === 'blur'} type="button" className={settings.material === 'blur' ? 'active' : ''} onClick={() => onChange({ material: 'blur' })}><Waves size={12} /> 模糊</button>
+            <button aria-pressed={settings.material === 'solid'} type="button" className={settings.material === 'solid' ? 'active' : ''} onClick={() => onChange({ material: 'solid' })}><Palette size={12} /> 纯色</button>
           </div>
         </div>
 
-        <div className={`setting-row ${settings.material === 'solid' ? 'is-disabled' : ''}`}>
+        <div className={`setting-row setting-row-stack ${settings.material === 'solid' ? 'is-disabled' : ''}`}>
           <div className="setting-copy">
             <div className="setting-name">材质通透度</div>
-            <div className="setting-desc">只影响云母、云母 Alt、亚克力与模糊：通透让壁纸更明显，厚实把底色压实；纯色模式固定不透明。</div>
+            <div className="setting-desc">0 最通透，100 最厚实；拖动即时生效。只影响云母、云母 Alt、亚克力与模糊，纯色模式固定不透明。</div>
           </div>
-          <div className="segmented" role="group" aria-label="材质通透度">
-            <button
-              type="button"
+          <div className="depth-slider">
+            <span className="depth-cap">通透</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={settings.materialDepth}
               disabled={settings.material === 'solid'}
-              className={settings.materialDepth === 'clear' ? 'active' : ''}
-              onClick={() => onChange({ materialDepth: 'clear' })}
-            >
-              通透
-            </button>
-            <button
-              type="button"
-              disabled={settings.material === 'solid'}
-              className={settings.materialDepth === 'standard' ? 'active' : ''}
-              onClick={() => onChange({ materialDepth: 'standard' })}
-            >
-              标准
-            </button>
-            <button
-              type="button"
-              disabled={settings.material === 'solid'}
-              className={settings.materialDepth === 'thick' ? 'active' : ''}
-              onClick={() => onChange({ materialDepth: 'thick' })}
-            >
-              厚实
-            </button>
+              aria-label="材质通透度"
+              aria-valuetext={`${settings.materialDepth}%`}
+              onChange={(event) => onChange({ materialDepth: Number(event.target.value) })}
+            />
+            <span className="depth-cap">厚实</span>
+            <b>{settings.materialDepth}%</b>
           </div>
         </div>
 
@@ -700,9 +610,9 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
             <div className="setting-desc">直角更利落，标准是默认观感，圆润更柔和；只缩放四档圆角，胶囊、圆形色块与进度条不变。</div>
           </div>
           <div className="segmented" role="group" aria-label="圆角">
-            <button type="button" className={settings.cornerRadius === 'sharp' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'sharp' })}>直角</button>
-            <button type="button" className={settings.cornerRadius === 'standard' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'standard' })}>标准</button>
-            <button type="button" className={settings.cornerRadius === 'round' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'round' })}>圆润</button>
+            <button aria-pressed={settings.cornerRadius === 'sharp'} type="button" className={settings.cornerRadius === 'sharp' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'sharp' })}>直角</button>
+            <button aria-pressed={settings.cornerRadius === 'standard'} type="button" className={settings.cornerRadius === 'standard' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'standard' })}>标准</button>
+            <button aria-pressed={settings.cornerRadius === 'round'} type="button" className={settings.cornerRadius === 'round' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'round' })}>圆润</button>
           </div>
         </div>
 
@@ -712,9 +622,9 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
             <div className="setting-desc">只调页面、导航、卡片与设置行的留白，不改字号与颜色；「无障碍 → 放大点击区域」仍然优先。</div>
           </div>
           <div className="segmented" role="group" aria-label="界面密度">
-            <button type="button" className={settings.density === 'compact' ? 'active' : ''} onClick={() => onChange({ density: 'compact' })}>紧凑</button>
-            <button type="button" className={settings.density === 'standard' ? 'active' : ''} onClick={() => onChange({ density: 'standard' })}>标准</button>
-            <button type="button" className={settings.density === 'comfortable' ? 'active' : ''} onClick={() => onChange({ density: 'comfortable' })}>宽松</button>
+            <button aria-pressed={settings.density === 'compact'} type="button" className={settings.density === 'compact' ? 'active' : ''} onClick={() => onChange({ density: 'compact' })}>紧凑</button>
+            <button aria-pressed={settings.density === 'standard'} type="button" className={settings.density === 'standard' ? 'active' : ''} onClick={() => onChange({ density: 'standard' })}>标准</button>
+            <button aria-pressed={settings.density === 'comfortable'} type="button" className={settings.density === 'comfortable' ? 'active' : ''} onClick={() => onChange({ density: 'comfortable' })}>宽松</button>
           </div>
         </div>
 
@@ -724,13 +634,16 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
             <div className="setting-desc">缩放导航、设置、列表与卡片上的文字；对话阅读区仍由「对话与输入 → 阅读字号」单独控制。</div>
           </div>
           <div className="segmented" role="group" aria-label="界面字号">
-            <button type="button" className={settings.uiFontSize === 'small' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'small' })}>小</button>
-            <button type="button" className={settings.uiFontSize === 'standard' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'standard' })}>标准</button>
-            <button type="button" className={settings.uiFontSize === 'large' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'large' })}>大</button>
+            <button aria-pressed={settings.uiFontSize === 'small'} type="button" className={settings.uiFontSize === 'small' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'small' })}>小</button>
+            <button aria-pressed={settings.uiFontSize === 'standard'} type="button" className={settings.uiFontSize === 'standard' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'standard' })}>标准</button>
+            <button aria-pressed={settings.uiFontSize === 'large'} type="button" className={settings.uiFontSize === 'large' ? 'active' : ''} onClick={() => onChange({ uiFontSize: 'large' })}>大</button>
           </div>
         </div>
 
-        <BlockTitle id="appearance-accent" level="group" />
+      </section>
+
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="appearance-accent" hint="按钮、选中态、进度条与链接都用这一套颜色。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">深浅色分套强调色</div>
@@ -742,7 +655,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">{settings.accentSplit ? '浅色强调色' : '强调色'}</div>
-            <div className="setting-desc">默认 Miuix 蓝；八档预设或任意 HEX，强调色上的文字会自动选黑或白。</div>
+            <div className="setting-desc">默认靛蓝；八档预设或任意 HEX，强调色上的文字会自动选黑或白。</div>
           </div>
           <div className="swatches" role="group" aria-label="强调色">
             {accentPresets.map(accent => {
@@ -751,7 +664,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                 <button
                   key={accent.value}
                   type="button"
-                  title={accent.name}
+                  data-tip={accent.name}
                   aria-label={accent.name}
                   className={`swatch ${active ? 'active' : ''}`}
                   style={{ background: accent.value }}
@@ -772,6 +685,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           <div className="accent-custom">
             <input
               className="settings-hex"
+              lang="en"
               value={accentDraft}
               aria-label="强调色 HEX"
               spellCheck={false}
@@ -802,7 +716,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                     <button
                       key={accent.value}
                       type="button"
-                      title={accent.name}
+                      data-tip={accent.name}
                       aria-label={accent.name}
                       className={`swatch ${active ? 'active' : ''}`}
                       style={{ background: accent.value }}
@@ -823,6 +737,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
               <div className="accent-custom">
                 <input
                   className="settings-hex"
+                  lang="en"
                   value={accentDarkDraft}
                   aria-label="深色强调色 HEX"
                   spellCheck={false}
@@ -841,21 +756,24 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </>
         )}
 
-        <BlockTitle id="appearance-contrast" level="group" />
-        <div className="setting-row">
+      </section>
+
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="appearance-contrast" />
+        <div className="setting-row" id="setting-contrast">
           <div className="setting-copy">
             <div className="setting-name">对比度</div>
             <div className="setting-desc">高对比抬高次级文字、描边与选中底，适合强光或低对比度屏幕；强调色和语义色不变。</div>
           </div>
           <div className="segmented" role="group" aria-label="对比度">
-            <button
+            <button aria-pressed={settings.contrast === 'standard'}
               type="button"
               className={settings.contrast === 'standard' ? 'active' : ''}
               onClick={() => onChange({ contrast: 'standard' })}
             >
               标准
             </button>
-            <button
+            <button aria-pressed={settings.contrast === 'high'}
               type="button"
               className={settings.contrast === 'high' ? 'active' : ''}
               onClick={() => onChange({ contrast: 'high' })}
@@ -865,38 +783,11 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         </div>
 
-        <div className="setting-row">
-          <div className="setting-copy">
-            <div className="setting-name">代码块配色</div>
-            <div className="setting-desc">跟随主题，或固定浅色/深色；只影响对话里的代码块与语法高亮，不改界面主题。</div>
-          </div>
-          <div className="segmented" role="group" aria-label="代码块配色">
-            <button
-              type="button"
-              className={settings.codeTheme === 'follow' ? 'active' : ''}
-              onClick={() => onChange({ codeTheme: 'follow' })}
-            >
-              跟随主题
-            </button>
-            <button
-              type="button"
-              className={settings.codeTheme === 'light' ? 'active' : ''}
-              onClick={() => onChange({ codeTheme: 'light' })}
-            >
-              浅色
-            </button>
-            <button
-              type="button"
-              className={settings.codeTheme === 'dark' ? 'active' : ''}
-              onClick={() => onChange({ codeTheme: 'dark' })}
-            >
-              深色
-            </button>
-          </div>
-        </div>
+      </section>
 
-        <BlockTitle id="appearance-motion" level="group" />
-        <div className="setting-row">
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="appearance-motion" hint="只动内容层；取景框、导航与标题栏一律不动。" />
+        <div className="setting-row" id="setting-motion">
           <div className="setting-copy">
             <div className="setting-name">页面动画</div>
             <div className="setting-desc">换页与浮层的总开关：打开时按下面的「换页效果」过渡，关闭后全部直接切换。卡片底板与侧栏原地不动。不跟随系统「减少动态效果」。</div>
@@ -904,7 +795,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           <Toggle checked={settings.motion} label="页面动画" onChange={next => onChange({ motion: next })} />
         </div>
 
-        <div className={`setting-row ${settings.motion ? '' : 'is-disabled'}`}>
+        <div className={`setting-row ${settings.motion ? '' : 'is-disabled'}`} id="setting-page-transition">
           <div className="setting-copy">
             <div className="setting-name">换页效果</div>
             <div className="setting-desc" id="appearance-transition-desc">一镜到底：旧页与新页在同一个取景框里整幅推移，两层同时在场；上浮淡入：旧页当场换掉，新页做一次很短的上浮淡入。两种都只动内容层，卡片底板与侧栏不动。</div>
@@ -950,7 +841,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
 
 /* ── 无障碍 ─────────────────────────────────────────────────────────── */
 
-function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; onChange: (patch: Partial<AppSettings>) => void }) {
+function AccessibilitySettings({ settings, onChange, onOpenAppearance }: { settings: AppSettings; onChange: (patch: Partial<AppSettings>) => void; onOpenAppearance: (target?: string) => void }) {
   const activeCount = [
     settings.contrast === 'high',
     !settings.motion,
@@ -962,38 +853,41 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
   ].filter(Boolean).length
   const atDefaults = activeCount === 0
   return (
+    <>
     <section className="settings-card settings-detail-card">
       <div className="settings-detail-lead">
         <span className="chip">辅助</span>
         <span>{atDefaults ? '当前全部默认，界面保持现有观感；只有你主动打开的选项才会改变界面。' : `当前 ${activeCount} 项已生效，改哪一项都会立即反馈到界面。`}</span>
       </div>
 
-      <BlockTitle id="a11y-vision" level="group" />
-      <div className="setting-row">
+      <BlockTitle id="a11y-vision" />
+      <div className="setting-row" id="a11y-contrast-link">
         <div className="setting-copy">
           <div className="setting-name">高对比模式</div>
-          <div className="setting-desc" id="a11y-contrast-desc">抬高次级文字、描边与选中底，不换强调色。与「外观与主题 → 对比度」是同一个开关，两处同步。</div>
+          <div className="setting-desc" id="a11y-contrast-desc">抬高次级文字、描边与选中底，不换强调色。唯一编辑入口位于「外观与主题 → 对比度」。</div>
         </div>
-        <div className="segmented" role="group" aria-label="高对比模式" aria-describedby="a11y-contrast-desc">
-          <button type="button" aria-pressed={settings.contrast === 'standard'} aria-describedby="a11y-contrast-desc" className={settings.contrast === 'standard' ? 'active' : ''} onClick={() => onChange({ contrast: 'standard' })}>
-            标准
-          </button>
-          <button type="button" aria-pressed={settings.contrast === 'high'} aria-describedby="a11y-contrast-desc" className={settings.contrast === 'high' ? 'active' : ''} onClick={() => onChange({ contrast: 'high' })}>
-            高对比
-          </button>
+        <div className="settings-row-end">
+          <span className="chip">{settings.contrast === 'high' ? '高对比' : '标准'}</span>
+          <button type="button" className="settings-cross-link" onClick={() => onOpenAppearance('setting-contrast')}>前往调整<ChevronRight size={13} /></button>
         </div>
       </div>
 
-      <div className="setting-row">
+      <div className="setting-row" id="a11y-motion-link">
         <div className="setting-copy">
           <div className="setting-name">减少动态效果</div>
-          <div className="setting-desc" id="a11y-motion-desc">关闭换页、浮层、进度与步骤动画，直接切换。与「外观与主题 → 页面动画」是同一个开关，两处同步；不跟随系统设置，避免云桌面误报。</div>
+          <div className="setting-desc" id="a11y-motion-desc">关闭换页、浮层、进度与步骤动画。唯一编辑入口位于「外观与主题 → 页面动画」；不跟随系统设置。</div>
         </div>
-        <Toggle checked={!settings.motion} label="减少动态效果" describedBy="a11y-motion-desc" onChange={next => onChange({ motion: !next })} />
+        <div className="settings-row-end">
+          <span className="chip">{settings.motion ? '动画已开启' : '动态已减少'}</span>
+          <button type="button" className="settings-cross-link" onClick={() => onOpenAppearance('setting-motion')}>前往调整<ChevronRight size={13} /></button>
+        </div>
       </div>
 
-      <BlockTitle id="a11y-operate" level="group" />
-      <div className="setting-row">
+    </section>
+
+    <section className="settings-card settings-detail-card">
+      <BlockTitle id="a11y-operate" hint="给触控、手部不便与键盘导航准备的选项。" />
+      <div className="setting-row" id="setting-large-targets">
         <div className="setting-copy">
           <div className="setting-name">放大点击区域</div>
           <div className="setting-desc" id="a11y-targets-desc">把按钮、设置行与分段控件抬到至少 40–44px，方便触控和手部不便时点按；色板小圆点不受影响。</div>
@@ -1001,7 +895,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={settings.largeTargets} label="放大点击区域" describedBy="a11y-targets-desc" onChange={next => onChange({ largeTargets: next })} />
       </div>
 
-      <div className="setting-row">
+      <div className="setting-row" id="setting-skip-link">
         <div className="setting-copy">
           <div className="setting-name">跳到主要内容</div>
           <div className="setting-desc" id="a11y-skip-desc">在窗口顶部常驻一个跳转入口，点击或回车把焦点直接移到主内容区，跳过标题栏与侧栏；默认关闭，开启后才会显示。</div>
@@ -1009,7 +903,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={settings.skipLink} label="跳到主要内容" describedBy="a11y-skip-desc" onChange={next => onChange({ skipLink: next })} />
       </div>
 
-      <div className="setting-row">
+      <div className="setting-row" id="setting-focus-boost">
         <div className="setting-copy">
           <div className="setting-name">强化键盘焦点</div>
           <div className="setting-desc" id="a11y-focus-desc">用 Tab 导航时，当前焦点改成 3px 强调色外环；透明材质和深色下也能看清。鼠标点击不显示外环。</div>
@@ -1017,8 +911,11 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={settings.focusBoost} label="强化键盘焦点" describedBy="a11y-focus-desc" onChange={next => onChange({ focusBoost: next })} />
       </div>
 
-      <BlockTitle id="a11y-read" level="group" />
-      <div className="setting-row">
+    </section>
+
+    <section className="settings-card settings-detail-card">
+      <BlockTitle id="a11y-read" hint="长文行距与屏幕阅读器播报。" />
+      <div className="setting-row" id="setting-relaxed-text-a11y">
         <div className="setting-copy">
           <div className="setting-name">宽松阅读行距</div>
           <div className="setting-desc" id="a11y-text-desc">只放宽对话正文、公告与设置说明的行距，不改卡片、导航和列表密度。</div>
@@ -1026,7 +923,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         <Toggle checked={settings.relaxedText} label="宽松阅读行距" describedBy="a11y-text-desc" onChange={next => onChange({ relaxedText: next })} />
       </div>
 
-      <div className="setting-row">
+      <div className="setting-row" id="setting-announce-changes">
         <div className="setting-copy">
           <div className="setting-name">屏幕阅读器播报</div>
           <div className="setting-desc" id="a11y-announce-desc">页面切换、设置分区、下载完成与更新结果通过 aria-live 播报；不改变视觉，也不会重复朗读同一条。</div>
@@ -1053,6 +950,7 @@ function AccessibilitySettings({ settings, onChange }: { settings: AppSettings; 
         这些选项立即生效，不需要重启。若使用屏幕阅读器，建议同时打开「高对比」与「强化键盘焦点」；只开播报也能正常使用。
       </div>
     </section>
+    </>
   )
 }
 
@@ -1063,7 +961,7 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
     <>
       <section className="settings-card settings-detail-card">
         <BlockTitle id="startup-launch" hint="只影响下一次打开栖坞，不改系统启动项。" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-startup-splash">
           <div className="setting-copy">
             <div className="setting-name">启动页动画</div>
             <div className="setting-desc">
@@ -1071,11 +969,11 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
             </div>
           </div>
           <div className="segmented" role="group" aria-label="启动页动画">
-            <button type="button" className={settings.startupSplash === 'full' ? 'active' : ''} onClick={() => onChange({ startupSplash: 'full' })}>完整</button>
-            <button type="button" className={settings.startupSplash === 'quick' ? 'active' : ''} onClick={() => onChange({ startupSplash: 'quick' })}>快速</button>
+            <button aria-pressed={settings.startupSplash === 'full'} type="button" className={settings.startupSplash === 'full' ? 'active' : ''} onClick={() => onChange({ startupSplash: 'full' })}>完整</button>
+            <button aria-pressed={settings.startupSplash === 'quick'} type="button" className={settings.startupSplash === 'quick' ? 'active' : ''} onClick={() => onChange({ startupSplash: 'quick' })}>快速</button>
           </div>
         </div>
-        <div className="setting-row">
+        <div className="setting-row" id="setting-startup-page">
           <div className="setting-copy">
             <div className="setting-name">启动后打开</div>
             <div className="setting-desc">
@@ -1083,16 +981,16 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
             </div>
           </div>
           <div className="segmented" role="group" aria-label="启动后打开">
-            <button type="button" className={settings.startupPage === 'library' ? 'active' : ''} onClick={() => onChange({ startupPage: 'library' })}>模型库</button>
-            <button type="button" className={settings.startupPage === 'chat' ? 'active' : ''} onClick={() => onChange({ startupPage: 'chat' })}>对话</button>
-            <button type="button" className={settings.startupPage === 'last' ? 'active' : ''} onClick={() => onChange({ startupPage: 'last' })}>上次页面</button>
+            <button aria-pressed={settings.startupPage === 'library'} type="button" className={settings.startupPage === 'library' ? 'active' : ''} onClick={() => onChange({ startupPage: 'library' })}>模型库</button>
+            <button aria-pressed={settings.startupPage === 'chat'} type="button" className={settings.startupPage === 'chat' ? 'active' : ''} onClick={() => onChange({ startupPage: 'chat' })}>对话</button>
+            <button aria-pressed={settings.startupPage === 'last'} type="button" className={settings.startupPage === 'last' ? 'active' : ''} onClick={() => onChange({ startupPage: 'last' })}>上次页面</button>
           </div>
         </div>
       </section>
 
       <section className="settings-card settings-detail-card">
         <BlockTitle id="startup-window" hint="只影响窗口与登录，不改系统级设置。" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-close-tray">
           <div className="setting-copy">
             <div className="setting-name">关闭窗口时收进托盘</div>
             <div className="setting-desc">
@@ -1114,73 +1012,104 @@ function StartupSettings({ settings, onChange }: { settings: AppSettings; onChan
 
 /* ── 对话与输入 ─────────────────────────────────────────────────────── */
 
-function ChatSettings({ settings, onChange }: { settings: AppSettings; onChange: (patch: Partial<AppSettings>) => void }) {
-  return (
+function ChatSettings({ settings, onChange, part = 'input', onOpenAccessibility }: {
+  settings: AppSettings
+  onChange: (patch: Partial<AppSettings>) => void
+  part?: 'input' | 'reading'
+  onOpenAccessibility?: () => void
+}) {
+  if (part === 'reading') return (
     <>
       <section className="settings-card settings-detail-card">
-        <BlockTitle id="chat-input" hint="发送键与字号立即生效；默认形态在下一次启动时决定左上角选中项。" />
-        <div className="setting-row">
-          <div className="setting-copy">
-            <div className="setting-name">发送快捷键</div>
-            <div className="setting-desc">
-              Enter 发送时 Shift+Enter 换行；Ctrl+Enter 发送时单独 Enter 只换行。两种方式都不会发送空消息。
-            </div>
-          </div>
-          <div className="segmented" role="group" aria-label="发送快捷键">
-            <button type="button" className={settings.chatSendKey === 'enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'enter' })}>Enter</button>
-            <button type="button" className={settings.chatSendKey === 'ctrl-enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'ctrl-enter' })}>Ctrl+Enter</button>
-          </div>
-        </div>
-        <div className="setting-row">
+        <BlockTitle id="chat-reading" hint="只影响消息、输入框与工作过程的阅读，不改变界面导航和卡片字号。" />
+        <div className="setting-row" id="setting-chat-font-size">
           <div className="setting-copy">
             <div className="setting-name">对话字号</div>
             <div className="setting-desc">只改消息正文与输入框，不改设置页、导航与卡片字号。</div>
           </div>
           <div className="segmented" role="group" aria-label="对话字号">
-            <button type="button" className={settings.chatFontSize === 'small' ? 'active' : ''} onClick={() => onChange({ chatFontSize: 'small' })}>小</button>
-            <button type="button" className={settings.chatFontSize === 'standard' ? 'active' : ''} onClick={() => onChange({ chatFontSize: 'standard' })}>标准</button>
-            <button type="button" className={settings.chatFontSize === 'large' ? 'active' : ''} onClick={() => onChange({ chatFontSize: 'large' })}>大</button>
+            {(['small', 'standard', 'large'] as const).map(value => (
+              <button key={value} type="button" aria-pressed={settings.chatFontSize === value} className={settings.chatFontSize === value ? 'active' : ''} onClick={() => onChange({ chatFontSize: value })}>
+                {value === 'small' ? '小' : value === 'standard' ? '标准' : '大'}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="setting-row">
+        <div className="setting-row" id="setting-work-display">
           <div className="setting-copy">
             <div className="setting-name">工作显示</div>
-            <div className="setting-desc">
-              任务模式下步骤与思考怎么显示：详细每一条都自动展开，普通只展开最新一条，缩略默认全部收起只留一行。手动点开或收起的条目不会被自动改回去。
-            </div>
+            <div className="setting-desc">任务模式下步骤与思考怎么显示：详细每条展开，普通只展开最新一条，缩略默认全部收起。手动展开或收起的条目不会被自动改回。</div>
           </div>
           <div className="segmented" role="group" aria-label="工作显示">
-            <button type="button" className={settings.chatWorkDisplay === 'detailed' ? 'active' : ''} onClick={() => onChange({ chatWorkDisplay: 'detailed' })}>详细</button>
-            <button type="button" className={settings.chatWorkDisplay === 'normal' ? 'active' : ''} onClick={() => onChange({ chatWorkDisplay: 'normal' })}>普通</button>
-            <button type="button" className={settings.chatWorkDisplay === 'compact' ? 'active' : ''} onClick={() => onChange({ chatWorkDisplay: 'compact' })}>缩略</button>
+            {(['detailed', 'normal', 'compact'] as const).map(value => (
+              <button key={value} type="button" aria-pressed={settings.chatWorkDisplay === value} className={settings.chatWorkDisplay === value ? 'active' : ''} onClick={() => onChange({ chatWorkDisplay: value })}>
+                {value === 'detailed' ? '详细' : value === 'normal' ? '普通' : '缩略'}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="setting-row">
+        <div className="setting-row" id="setting-chat-wrap">
           <div className="setting-copy">
             <div className="setting-name">长行自动换行</div>
             <div className="setting-desc">关闭后，代码与日志这类没有空格的超长行会横向滚动，不把气泡撑高；普通中文仍按段落换行。</div>
           </div>
-          <Toggle
-            checked={settings.chatWrapLong}
-            label="长行自动换行"
-            onChange={next => onChange({ chatWrapLong: next })}
-          />
+          <Toggle checked={settings.chatWrapLong} label="长行自动换行" onChange={next => onChange({ chatWrapLong: next })} />
+        </div>
+        <div className="setting-row" id="setting-code-theme">
+          <div className="setting-copy">
+            <div className="setting-name">代码块配色</div>
+            <div className="setting-desc">跟随主题，或固定浅色 / 深色；只影响对话里的代码块与语法高亮，不改界面主题。</div>
+          </div>
+          <div className="segmented" role="group" aria-label="代码块配色">
+            {(['follow', 'light', 'dark'] as const).map(value => (
+              <button key={value} type="button" aria-pressed={settings.codeTheme === value} className={settings.codeTheme === value ? 'active' : ''} onClick={() => onChange({ codeTheme: value })}>
+                {value === 'follow' ? '跟随主题' : value === 'light' ? '浅色' : '深色'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="setting-row" id="setting-relaxed-text">
+          <div className="setting-copy">
+            <div className="setting-name">宽松阅读行距</div>
+            <div className="setting-desc">放宽对话正文、公告与设置说明的行距。该选项与「无障碍」页共用。</div>
+          </div>
+          <div className="settings-row-end">
+            <span className="chip">{settings.relaxedText ? '已开启' : '默认'}</span>
+            <button type="button" className="settings-cross-link" onClick={onOpenAccessibility}>前往无障碍<ChevronRight size={13} /></button>
+          </div>
         </div>
       </section>
+    </>
+  )
 
+  return (
+    <>
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="chat-input" hint="发送键立即生效；默认形态在下一次启动时决定左上角选中项。" />
+        <div className="setting-row" id="setting-send-key">
+          <div className="setting-copy">
+            <div className="setting-name">发送快捷键</div>
+            <div className="setting-desc">Enter 发送时 Shift+Enter 换行；Ctrl+Enter 发送时单独 Enter 只换行。两种方式都不会发送空消息。</div>
+          </div>
+          <div className="segmented" role="group" aria-label="发送快捷键">
+            <button type="button" aria-pressed={settings.chatSendKey === 'enter'} className={settings.chatSendKey === 'enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'enter' })}>Enter</button>
+            <button type="button" aria-pressed={settings.chatSendKey === 'ctrl-enter'} className={settings.chatSendKey === 'ctrl-enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'ctrl-enter' })}>Ctrl+Enter</button>
+          </div>
+        </div>
+      </section>
       <section className="settings-card settings-detail-card">
         <BlockTitle id="chat-agent" hint="标题栏左上角的当前选择仍以本次会话为准。" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-default-agent">
           <div className="setting-copy">
             <div className="setting-name">启动时默认 Agent</div>
-            <div className="setting-desc">
-              沿用上次选择，或每次启动固定为办公 / 编程。办公只读写工作区，不执行命令；编程仍要逐次确认命令。
-            </div>
+            <div className="setting-desc">沿用上次选择，或每次启动固定为办公 / 编程。办公只读写工作区，不执行命令；编程仍要逐次确认命令。</div>
           </div>
           <div className="segmented" role="group" aria-label="启动时默认 Agent">
-            <button type="button" className={settings.defaultAgentMode === 'last' ? 'active' : ''} onClick={() => onChange({ defaultAgentMode: 'last' })}>上次</button>
-            <button type="button" className={settings.defaultAgentMode === 'office' ? 'active' : ''} onClick={() => onChange({ defaultAgentMode: 'office' })}>办公</button>
-            <button type="button" className={settings.defaultAgentMode === 'code' ? 'active' : ''} onClick={() => onChange({ defaultAgentMode: 'code' })}>编程</button>
+            {(['last', 'office', 'code'] as const).map(value => (
+              <button key={value} type="button" aria-pressed={settings.defaultAgentMode === value} className={settings.defaultAgentMode === value ? 'active' : ''} onClick={() => onChange({ defaultAgentMode: value })}>
+                {value === 'last' ? '上次' : value === 'office' ? '办公' : '编程'}
+              </button>
+            ))}
           </div>
         </div>
       </section>
@@ -1194,6 +1123,7 @@ function GpuRuntimeSettings() {
   const [state, setState] = useState<GpuRuntimeState | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [confirmRemove, setConfirmRemove] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -1226,7 +1156,7 @@ function GpuRuntimeSettings() {
   }
 
   async function remove() {
-    if (!window.confirm('卸载显卡加速组件？下次启动模型会改用 CPU，不会影响模型文件。')) return
+    setConfirmRemove(false)
     setBusy(true)
     setNote('')
     try {
@@ -1263,7 +1193,7 @@ function GpuRuntimeSettings() {
   const progress = Math.round((state?.progress ?? 0) * 100)
 
   return (
-    <section className="settings-card settings-detail-card">
+    <section className="settings-card settings-detail-card" id="gpu-runtime-title">
       <BlockTitle id="inference-gpu" hint="这是 llama.cpp 的 Vulkan 后端，不包含显卡驱动；缺少 Vulkan 驱动时只能更新驱动。" />
       <div className="setting-row">
         <div className="setting-copy">
@@ -1299,38 +1229,44 @@ function GpuRuntimeSettings() {
 
       <div className="edge0-actions">
         {canInstall && <button type="button" className="btn primary sm" disabled={busy} onClick={() => void install()}><Download />安装显卡加速</button>}
-        {installed && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void remove()}><Trash2 />卸载</button>}
+        {installed && <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setConfirmRemove(true)}><Trash2 />卸载</button>}
         {state?.busy && <button type="button" className="btn ghost sm" onClick={() => void cancel()}>取消安装</button>}
       </div>
+      <ConfirmDialog
+        open={confirmRemove}
+        title="卸载显卡加速组件？"
+        detail="卸载后下次启动模型会改用 CPU，模型文件和设置不受影响；需要时可以重新下载安装。"
+        confirmLabel="卸载组件"
+        busy={busy}
+        onCancel={() => setConfirmRemove(false)}
+        onConfirm={() => void remove()}
+      />
     </section>
   )
 }
 
-function AdvancedInferenceSettings({ settings, onChange }: {
+function AdvancedInferenceSettings({ settings, onChange, saveSettingsNow }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
+  saveSettingsNow: () => Promise<AppSettings>
 }) {
-  const [gpuLayers, setGpuLayers] = useState(String(settings.inferenceGpuLayers))
-  const [threads, setThreads] = useState(String(settings.inferenceThreads))
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-
-  useEffect(() => { setGpuLayers(String(settings.inferenceGpuLayers)) }, [settings.inferenceGpuLayers])
-  useEffect(() => { setThreads(String(settings.inferenceThreads)) }, [settings.inferenceThreads])
-
-  function applyNumbers() {
-    const gpu = Number(gpuLayers)
-    const cpu = Number(threads)
-    onChange({
-      inferenceGpuLayers: Number.isFinite(gpu) ? Math.max(-1, Math.min(999, Math.trunc(gpu))) : -1,
-      inferenceThreads: Number.isFinite(cpu) ? Math.max(0, Math.min(128, Math.trunc(cpu))) : 0,
-    })
+  const [numbersValid, setNumbersValid] = useState({ gpu: true, threads: true })
+  const numberCallbacks = {
+    gpu: (valid: boolean) => setNumbersValid(prev => prev.gpu === valid ? prev : { ...prev, gpu: valid }),
+    threads: (valid: boolean) => setNumbersValid(prev => prev.threads === valid ? prev : { ...prev, threads: valid }),
   }
 
   async function restartModel() {
+    if (!numbersValid.gpu || !numbersValid.threads) {
+      setNote('请先修正标红的数字输入；设置尚未保存，模型不会重启。')
+      return
+    }
     setBusy(true)
     setNote('')
     try {
+      await saveSettingsNow()
       const state = await api.runtime()
       if (state.kind !== 'embedded') {
         setNote('当前运行的是 ' + (state.backend || '其它后端') + '，内置推理参数会在下次切到内置时生效。')
@@ -1351,7 +1287,7 @@ function AdvancedInferenceSettings({ settings, onChange }: {
   }
 
   return (
-    <section className="settings-card settings-detail-card">
+    <section className="settings-card settings-detail-card" id="inference-advanced-settings">
       <BlockTitle id="inference-advanced" hint="只在「内置 llama.cpp」后端生效；Ollama 与 Edge0 使用各自的参数。" />
       <div className="setting-row">
         <div className="setting-copy">
@@ -1377,17 +1313,8 @@ function AdvancedInferenceSettings({ settings, onChange }: {
           <div className="setting-desc">-1 表示按可用显存自动选；0 表示全部放 CPU。显存不够时先把层数调低。</div>
         </div>
         <div className="settings-number-group">
-          <input
-            className="settings-input settings-number"
-            type="number"
-            min={-1}
-            max={999}
-            value={gpuLayers}
-            aria-label="GPU 层数"
-            onChange={e => setGpuLayers(e.target.value)}
-            onBlur={applyNumbers}
-          />
-          <button type="button" className="btn ghost sm" onClick={() => { setGpuLayers('-1'); onChange({ inferenceGpuLayers: -1 }) }}>自动</button>
+          <NumberField label="GPU 层数" value={settings.inferenceGpuLayers} min={-1} max={999} onCommit={value => onChange({ inferenceGpuLayers: value })} onValidityChange={numberCallbacks.gpu} />
+          <button type="button" className="btn ghost sm" onClick={() => onChange({ inferenceGpuLayers: -1 })}>自动</button>
         </div>
       </div>
       <div className="setting-row">
@@ -1396,22 +1323,13 @@ function AdvancedInferenceSettings({ settings, onChange }: {
           <div className="setting-desc">0 表示由 llama.cpp 按物理核自动决定；手动设置时不要超过物理核数太多。</div>
         </div>
         <div className="settings-number-group">
-          <input
-            className="settings-input settings-number"
-            type="number"
-            min={0}
-            max={128}
-            value={threads}
-            aria-label="推理线程"
-            onChange={e => setThreads(e.target.value)}
-            onBlur={applyNumbers}
-          />
-          <button type="button" className="btn ghost sm" onClick={() => { setThreads('0'); onChange({ inferenceThreads: 0 }) }}>自动</button>
+          <NumberField label="推理线程" value={settings.inferenceThreads} min={0} max={128} onCommit={value => onChange({ inferenceThreads: value })} onValidityChange={numberCallbacks.threads} />
+          <button type="button" className="btn ghost sm" onClick={() => onChange({ inferenceThreads: 0 })}>自动</button>
         </div>
       </div>
       <div className="settings-actions">
         <button type="button" className="btn primary sm" disabled={busy} onClick={() => void restartModel()}>
-          <RefreshCw className={busy ? 'spin' : ''} />重启当前模型
+          <RefreshCw className={busy ? 'spin' : ''} />保存并重启当前模型
         </button>
         <button
           type="button"
@@ -1426,11 +1344,161 @@ function AdvancedInferenceSettings({ settings, onChange }: {
   )
 }
 
-function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
+/* ── 模型下载与权重 ─────────────────────────────────────────────────── */
+
+const WEIGHT_QUANTS = ['Q4_K_M', 'Q4_K_S', 'Q5_K_M', 'Q5_K_S', 'Q6_K', 'Q8_0', 'Q3_K_M', 'FP16'] as const
+
+function ModelDownloadSettings({ settings, onChange, part = 'basic' }: {
+  settings: AppSettings
+  onChange: (patch: Partial<AppSettings>) => void
+  part?: 'basic' | 'advanced'
+}) {
+  const mode = settings.modelWeightMode
+  if (part === 'advanced') return (
+    <section className="settings-card settings-detail-card" id="recommendation-advanced-body">
+      <BlockTitle id="inference-weights" hint="这些参数影响推荐与 fit 估算，不会改变模型能否运行的硬门槛；已开始的下载不会被追改。" />
+      <div className="setting-row" id="setting-cpu-offload">
+        <div className="setting-copy">
+          <div className="setting-name">允许 CPU 卸载</div>
+          <div className="setting-desc">显存放不下时把部分层放到 CPU，仍能运行但速度会降；关闭后只推荐能完整放进显存的档位。</div>
+        </div>
+        <Toggle
+          checked={settings.modelAllowCpuOffload}
+          label="允许 CPU 卸载"
+          onChange={next => onChange({ modelAllowCpuOffload: next })}
+        />
+      </div>
+      <div className="setting-row" id="setting-kv-cache">
+        <div className="setting-copy">
+          <div className="setting-name">KV 缓存精度</div>
+          <div className="setting-desc">
+            f16 最稳；q8_0 约省一半 KV 显存，q4_0 更省但质量风险更高。量化缓存需要 Flash Attention，关掉后会自动回退 f16。
+          </div>
+        </div>
+        <select
+          className="settings-input settings-select"
+          aria-label="KV 缓存精度"
+          value={settings.modelKvCacheType}
+          onChange={e => onChange({
+            modelKvCacheType: e.target.value as AppSettings['modelKvCacheType'],
+            ...(e.target.value === 'f16' ? {} : { modelFlashAttention: true }),
+          })}
+        >
+          <option value="f16">f16 · 兼容优先</option>
+          <option value="q8_0">q8_0 · 约省一半</option>
+          <option value="q4_0">q4_0 · 最省显存</option>
+        </select>
+      </div>
+      <div className="setting-row" id="setting-flash-attention">
+        <div className="setting-copy">
+          <div className="setting-name">Flash Attention</div>
+          <div className="setting-desc">内置 llama.cpp 的注意力加速；量化 KV 缓存依赖它，关闭时量化档位不会被推荐算法采用。</div>
+        </div>
+        <Toggle
+          checked={settings.modelFlashAttention}
+          label="Flash Attention"
+          onChange={next => onChange({ modelFlashAttention: next })}
+        />
+      </div>
+      <div className="setting-row" id="setting-measured-performance">
+        <div className="setting-copy">
+          <div className="setting-name">实测校准</div>
+          <div className="setting-desc">从真实对话的 llama.cpp timings / Ollama durations 采集 pp、tg 与首字时间；只保存 token 数和耗时，不保存对话正文。</div>
+        </div>
+        <Toggle
+          checked={settings.modelUseMeasuredPerformance}
+          label="实测校准"
+          onChange={next => onChange({ modelUseMeasuredPerformance: next })}
+        />
+      </div>
+      <div className="setting-row" id="setting-min-decode">
+        <div className="setting-copy">
+          <div className="setting-name">最低解码速度</div>
+          <div className="setting-desc">低于该值的档位在推荐里标记慢速；0 表示不限制。只影响排序与提示，不会把能跑的档位硬判为不可用。</div>
+        </div>
+        <select
+          className="settings-input settings-select"
+          aria-label="最低解码速度"
+          value={settings.modelMinDecodeTokensPerSecond}
+          onChange={e => onChange({ modelMinDecodeTokensPerSecond: Number(e.target.value) })}
+        >
+          <option value={0}>不限制</option>
+          <option value={2}>2 tok/s</option>
+          <option value={5}>5 tok/s</option>
+          <option value={10}>10 tok/s</option>
+          <option value={20}>20 tok/s</option>
+        </select>
+      </div>
+      <div className="settings-callout">
+        推荐流程：先按磁盘与显存 / 内存过硬门槛，再综合质量、预计速度、预算余量和来源可信度排序。
+      </div>
+    </section>
+  )
+
+  return (
+    <section className="settings-card settings-detail-card">
+      <BlockTitle id="inference-weights" hint="推荐卡、模型库下载与后台校准共用这套口径；预计速度是本机估算，不是跑分。" />
+      <div className="setting-row" id="setting-weight-mode">
+        <div className="setting-copy">
+          <div className="setting-name">量化档位</div>
+          <div className="setting-desc">自动：综合质量、速度和显存余量挑档；下载时选：先展开全部可运行档位；固定：优先使用首选档位，放不下才降级。</div>
+        </div>
+        <div className="segmented" role="group" aria-label="量化档位选择方式">
+          <button type="button" aria-pressed={mode === 'auto'} className={mode === 'auto' ? 'active' : ''} onClick={() => onChange({ modelWeightMode: 'auto' })}>自动</button>
+          <button type="button" aria-pressed={mode === 'ask'} className={mode === 'ask' ? 'active' : ''} onClick={() => onChange({ modelWeightMode: 'ask' })}>下载时选</button>
+          <button type="button" aria-pressed={mode === 'fixed'} className={mode === 'fixed' ? 'active' : ''} onClick={() => onChange({ modelWeightMode: 'fixed' })}>固定</button>
+        </div>
+      </div>
+      <div className="setting-row" id="setting-catalog-grouping">
+        <div className="setting-copy">
+          <div className="setting-name">模型目录合并</div>
+          <div className="setting-desc">合并：同一模型的不同来源合成一张卡，来源只在下载时按 魔搭 → 魔搭国际 → OpenCSG → Hugging Face 的顺序尝试；按来源拆开：每个来源一张卡，档位与下载只走那个来源。只影响「全部」列表，推荐页固定合并。</div>
+        </div>
+        <div className="segmented" role="group" aria-label="模型目录合并方式">
+          <button type="button" aria-pressed={settings.modelCatalogGrouping === 'merged'} className={settings.modelCatalogGrouping === 'merged' ? 'active' : ''} onClick={() => onChange({ modelCatalogGrouping: 'merged' })}>合并</button>
+          <button type="button" aria-pressed={settings.modelCatalogGrouping === 'split'} className={settings.modelCatalogGrouping === 'split' ? 'active' : ''} onClick={() => onChange({ modelCatalogGrouping: 'split' })}>按来源拆开</button>
+        </div>
+      </div>
+      <div className={`setting-row${mode === 'fixed' ? '' : ' is-disabled'}`} id="setting-preferred-quant">
+        <div className="setting-copy">
+          <div className="setting-name">首选量化</div>
+          <div className="setting-desc">仅固定档位模式使用；放不下时只往更小档位降，不会选择跑不动的文件。</div>
+        </div>
+        <select className="settings-input settings-select" aria-label="首选量化档位" disabled={mode !== 'fixed'} value={settings.modelPreferredQuant} onChange={e => onChange({ modelPreferredQuant: e.target.value })}>
+          {WEIGHT_QUANTS.map(quant => <option key={quant} value={quant}>{quant}</option>)}
+        </select>
+      </div>
+      <div className="setting-row" id="setting-recommend-preference">
+        <div className="setting-copy">
+          <div className="setting-name">推荐偏好</div>
+          <div className="setting-desc">只调整推荐排序权重，不改变能否运行的硬门槛；质量优先更偏向参数更大的模型。</div>
+        </div>
+        <div className="segmented" role="group" aria-label="推荐偏好">
+          <button type="button" aria-pressed={settings.modelPreference === 'balanced'} className={settings.modelPreference === 'balanced' ? 'active' : ''} onClick={() => onChange({ modelPreference: 'balanced' })}>均衡</button>
+          <button type="button" aria-pressed={settings.modelPreference === 'quality'} className={settings.modelPreference === 'quality' ? 'active' : ''} onClick={() => onChange({ modelPreference: 'quality' })}>质量</button>
+          <button type="button" aria-pressed={settings.modelPreference === 'speed'} className={settings.modelPreference === 'speed' ? 'active' : ''} onClick={() => onChange({ modelPreference: 'speed' })}>速度</button>
+        </div>
+      </div>
+      <div className="setting-row" id="setting-fit-context">
+        <div className="setting-copy">
+          <div className="setting-name">评估上下文</div>
+          <div className="setting-desc">估算 KV 缓存与速度时使用的对话长度；越大，同样显存能容纳的上下文越少。</div>
+        </div>
+        <select className="settings-input settings-select" aria-label="评估上下文" value={settings.modelFitContext} onChange={e => onChange({ modelFitContext: Number(e.target.value) })}>
+          <option value={4096}>4096 · 4K</option>
+          <option value={8192}>8192 · 8K</option>
+          <option value={16384}>16384 · 16K</option>
+          <option value={32768}>32768 · 32K</option>
+        </select>
+      </div>
+    </section>
+  )
+}
+
+function InferenceSettings({ hardware, settings, onChange }: {
   hardware: HardwareProfile | null
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
-  onSourcesChange: (state: ModelSourcesState) => void
 }) {
   const [edge0, setEdge0] = useState<Edge0State | null>(null)
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:8000')
@@ -1488,20 +1556,20 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
     <>
       <section className="settings-card settings-detail-card">
         <BlockTitle id="inference-backend" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-backend">
           <div className="setting-copy">
             <div className="setting-name">推理后端</div>
             <div className="setting-desc">默认按 Ollama → Edge0 → 内置 llama.cpp 顺序探测；也可固定指定后端，避免自动切换。</div>
           </div>
           <div className="segmented" role="group" aria-label="推理后端">
-            <button type="button" className={settings.backend === 'auto' ? 'active' : ''} onClick={() => onChange({ backend: 'auto' })}>自动</button>
-            <button type="button" className={settings.backend === 'ollama' ? 'active' : ''} onClick={() => onChange({ backend: 'ollama' })}>Ollama</button>
-            <button type="button" className={settings.backend === 'edge0' ? 'active' : ''} onClick={() => onChange({ backend: 'edge0' })}>Edge0</button>
-            <button type="button" className={settings.backend === 'embedded' ? 'active' : ''} onClick={() => onChange({ backend: 'embedded' })}>内置</button>
+            <button aria-pressed={settings.backend === 'auto'} type="button" className={settings.backend === 'auto' ? 'active' : ''} onClick={() => onChange({ backend: 'auto' })}>自动</button>
+            <button aria-pressed={settings.backend === 'ollama'} type="button" className={settings.backend === 'ollama' ? 'active' : ''} onClick={() => onChange({ backend: 'ollama' })}>Ollama</button>
+            <button aria-pressed={settings.backend === 'edge0'} type="button" className={settings.backend === 'edge0' ? 'active' : ''} onClick={() => onChange({ backend: 'edge0' })}>Edge0</button>
+            <button aria-pressed={settings.backend === 'embedded'} type="button" className={settings.backend === 'embedded' ? 'active' : ''} onClick={() => onChange({ backend: 'embedded' })}>内置</button>
           </div>
         </div>
 
-        <div className="settings-detail-lead">
+        <div className="settings-detail-lead" id="inference-hardware">
           <span className="chip">硬件信息只读</span>
           <span>数据来自设备探测，不会修改系统设置。</span>
         </div>
@@ -1536,9 +1604,16 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
       </section>
 
       <GpuRuntimeSettings />
-      <AdvancedInferenceSettings settings={settings} onChange={onChange} />
 
-      <section className="settings-card settings-detail-card">
+      <details className="settings-advanced" id="edge0-advanced">
+        <summary>
+          <ChevronDown size={16} className="settings-advanced-chevron" />
+          Edge0 · 无界方舟
+          <span className="settings-advanced-summary-hint">{edge0Online ? '服务在线' : '本机服务连接配置'}</span>
+        </summary>
+        <div className="settings-advanced-body">
+
+      <section className="settings-card settings-detail-card" id="edge0-settings">
         <div className="edge0-head" id="settings-block-inference-edge0">
           <div>
             <div className="setting-name">Edge0 · 无界方舟</div>
@@ -1575,8 +1650,8 @@ function InferenceSettings({ hardware, settings, onChange, onSourcesChange }: {
         {edge0 && <div className="edge0-status"><i className={`status-dot ${edge0Online ? '' : 'off'}`} />{edge0.status.detail}</div>}
         {note && <div className="settings-note" style={{ paddingLeft: 0 }}>{note}</div>}
       </section>
-
-      <SourcesSettings onStateChange={onSourcesChange} />
+        </div>
+      </details>
     </>
   )
 }
@@ -1655,7 +1730,7 @@ function SourcesSettings({ onStateChange }: { onStateChange: (state: ModelSource
 
   return (
     <>
-      <section className="settings-card settings-detail-card sources-card">
+      <section className="settings-card settings-detail-card sources-card" id="model-sources-title">
         <div className="sources-head" id="settings-block-inference-sources">
           <div>
             <div className="setting-name">来源清单</div>
@@ -1747,32 +1822,17 @@ function DownloadBehaviorSettings({ settings, onChange }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
 }) {
-  const [limit, setLimit] = useState(String(settings.downloadLimitKbps))
-  const [maxGb, setMaxGb] = useState(String(settings.downloadMaxGb))
-  useEffect(() => { setLimit(String(settings.downloadLimitKbps)) }, [settings.downloadLimitKbps])
-  useEffect(() => { setMaxGb(String(settings.downloadMaxGb)) }, [settings.downloadMaxGb])
-
-  function applyLimit() {
-    const value = Number(limit)
-    onChange({ downloadLimitKbps: Number.isFinite(value) ? Math.max(0, Math.min(1048576, Math.trunc(value))) : 0 })
-  }
-
-  function applyMaxGb() {
-    const value = Number(maxGb)
-    onChange({ downloadMaxGb: Number.isFinite(value) ? Math.max(0, Math.min(4096, Math.trunc(value))) : 0 })
-  }
-
   return (
     <section className="settings-card settings-detail-card">
-      <BlockTitle id="storage-download" hint="并发数按应用启动时读取，改完要重启栖坞；限速对每个下载任务单独生效，体积上限在选源阶段拦截。" />
-      <div className="setting-row">
+      <BlockTitle id="storage-download" hint="并发目标保存后立即同步到下载队列；限速对每个任务单独生效，体积上限在选源阶段拦截。" />
+      <div className="setting-row" id="setting-download-concurrency">
         <div className="setting-copy">
           <div className="setting-name">同时下载数</div>
-          <div className="setting-desc">默认 1 路。调到 2–3 路会同时占用多个模型源的连接；重启应用后生效。</div>
+          <div className="setting-desc">默认 1 路。提高后立即放行排队任务；降低不会暂停已开始的下载，运行中的任务结束后逐步收敛到新并发。</div>
         </div>
         <div className="segmented" role="group" aria-label="同时下载数">
           {[1, 2, 3].map(value => (
-            <button
+            <button aria-pressed={settings.downloadConcurrency === value}
               key={value}
               type="button"
               className={settings.downloadConcurrency === value ? 'active' : ''}
@@ -1783,45 +1843,21 @@ function DownloadBehaviorSettings({ settings, onChange }: {
           ))}
         </div>
       </div>
-      <div className="setting-row">
+      <div className="setting-row" id="setting-download-limit">
         <div className="setting-copy">
           <div className="setting-name">单任务限速</div>
           <div className="setting-desc">单位 KB/s；0 表示不限速。例如 2048 约等于 2 MB/s。保存后对下一个开始的任务生效。</div>
         </div>
-        <div className="settings-number-group">
-          <input
-            className="settings-input settings-number"
-            type="number"
-            min={0}
-            max={1048576}
-            value={limit}
-            aria-label="单任务限速"
-            onChange={e => setLimit(e.target.value)}
-            onBlur={applyLimit}
-          />
-          <span className="settings-unit">KB/s</span>
-        </div>
+        <NumberField label="单任务限速" value={settings.downloadLimitKbps} min={0} max={1048576} unit="KB/s" onCommit={value => onChange({ downloadLimitKbps: value })} />
       </div>
-      <div className="setting-row">
+      <div className="setting-row" id="setting-download-max">
         <div className="setting-copy">
           <div className="setting-name">下载体积上限</div>
           <div className="setting-desc">单位 GB；0 表示不限。单个文件超过，或同时下载 / 排队任务的合计超过，都不会开始下载。</div>
         </div>
-        <div className="settings-number-group">
-          <input
-            className="settings-input settings-number"
-            type="number"
-            min={0}
-            max={4096}
-            value={maxGb}
-            aria-label="下载体积上限"
-            onChange={e => setMaxGb(e.target.value)}
-            onBlur={applyMaxGb}
-          />
-          <span className="settings-unit">GB</span>
-        </div>
+        <NumberField label="下载体积上限" value={settings.downloadMaxGb} min={0} max={4096} unit="GB" onCommit={value => onChange({ downloadMaxGb: value })} />
       </div>
-      <div className="setting-row">
+      <div className="setting-row" id="setting-download-notify">
         <div className="setting-copy">
           <div className="setting-name">下载完成通知</div>
           <div className="setting-desc">下载完成后弹一条应用内提示，并请求任务栏注意；不会调用系统通知中心。</div>
@@ -1836,16 +1872,15 @@ function DownloadBehaviorSettings({ settings, onChange }: {
   )
 }
 
-function StorageSettings({ settings, onChange, onReset }: {
-  settings: AppSettings
-  onChange: (patch: Partial<AppSettings>) => void
-  onReset: (next: AppSettings) => void
+function StorageSettings({ onReset }: {
+  onReset: () => Promise<AppSettings>
 }) {
   const [directory, setDirectory] = useState<ModelDirectoryState | null>(null)
   const [overview, setOverview] = useState<StorageOverview | null>(null)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
+  const [confirmAction, setConfirmAction] = useState<'updates' | 'logs' | 'reset' | null>(null)
 
   function reload() {
     let alive = true
@@ -1875,7 +1910,7 @@ function StorageSettings({ settings, onChange, onReset }: {
   }
 
   async function cleanupUpdates() {
-    if (!window.confirm('删除已下载的安装包、增量包和检查缓存？不会影响模型、会话与设置。')) return
+    setConfirmAction(null)
     setBusy('updates')
     setNote('')
     try {
@@ -1890,7 +1925,7 @@ function StorageSettings({ settings, onChange, onReset }: {
   }
 
   async function cleanupLogs() {
-    if (!window.confirm('删除 logs 目录下的运行日志？审计日志（agent-audit.jsonl）不会被删除。')) return
+    setConfirmAction(null)
     setBusy('logs')
     setNote('')
     try {
@@ -1914,12 +1949,11 @@ function StorageSettings({ settings, onChange, onReset }: {
   }
 
   async function resetAll() {
-    if (!window.confirm('恢复所有设置到默认值？会重置主题、推理参数、下载行为、更新开关与联网授权；模型、会话和记忆不会删除。')) return
+    setConfirmAction(null)
     setBusy('reset')
     setNote('')
     try {
-      const next = await api.resetSettings()
-      onReset(next)
+      await onReset()
       setNote('设置已恢复默认；内置推理参数在下次启动模型时生效。')
     } catch (e) {
       setNote(e instanceof Error ? e.message : '恢复默认设置失败')
@@ -1930,7 +1964,7 @@ function StorageSettings({ settings, onChange, onReset }: {
 
   return (
     <>
-      <section className="settings-card settings-detail-card">
+      <section className="settings-card settings-detail-card" id="storage-directories">
         <BlockTitle id="storage-dirs" />
         <div className="setting-row">
           <div className="setting-copy">
@@ -1972,7 +2006,7 @@ function StorageSettings({ settings, onChange, onReset }: {
         </div>
 
         {(overview || directory) && (
-          <div className="settings-stat-grid">
+          <div className="settings-stat-grid" id="storage-usage">
             <div className="settings-stat"><span>模型占用</span><strong>{formatBytes(overview?.modelBytes ?? 0)}</strong></div>
             <div className="settings-stat"><span>更新缓存</span><strong>{formatBytes(overview?.updatesBytes ?? 0)}</strong></div>
             <div className="settings-stat"><span>运行日志</span><strong>{formatBytes(overview?.logsBytes ?? 0)}</strong></div>
@@ -1991,22 +2025,22 @@ function StorageSettings({ settings, onChange, onReset }: {
           </div>
         </div>
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-cleanup-updates">
           <div className="setting-copy">
             <div className="setting-name">清理更新缓存</div>
             <div className="setting-desc">删除已下载的安装包、增量包与检查缓存，释放磁盘空间；不会动模型、会话和设置。</div>
           </div>
-          <button type="button" className="btn ghost sm" disabled={busy === 'updates'} onClick={() => void cleanupUpdates()}>
+          <button type="button" className="btn ghost sm" disabled={busy === 'updates'} onClick={() => setConfirmAction('updates')}>
             <Trash2 />{busy === 'updates' ? '清理中…' : '清理'}
           </button>
         </div>
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-cleanup-logs">
           <div className="setting-copy">
             <div className="setting-name">清理运行日志</div>
             <div className="setting-desc">删除 logs 目录下的 *.log；正在写入的文件会跳过，关掉应用后可再清一次。</div>
           </div>
-          <button type="button" className="btn ghost sm" disabled={busy === 'logs'} onClick={() => void cleanupLogs()}>
+          <button type="button" className="btn ghost sm" disabled={busy === 'logs'} onClick={() => setConfirmAction('logs')}>
             <Trash2 />{busy === 'logs' ? '清理中…' : '清理'}
           </button>
         </div>
@@ -2026,16 +2060,14 @@ function StorageSettings({ settings, onChange, onReset }: {
         {note && <div className="settings-note" style={{ paddingLeft: 0 }}>{note}</div>}
       </section>
 
-      <DownloadBehaviorSettings settings={settings} onChange={onChange} />
-
-      <section className="settings-card settings-detail-card">
+      <section className="settings-card settings-detail-card settings-danger-zone">
         <BlockTitle id="storage-reset" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-reset-all">
           <div className="setting-copy">
             <div className="setting-name">恢复默认设置</div>
             <div className="setting-desc">所有界面与行为偏好回到安装时默认；模型、会话、记忆和已下载文件都不动。</div>
           </div>
-          <button type="button" className="btn ghost sm settings-danger" disabled={busy === 'reset'} onClick={() => void resetAll()}>
+          <button type="button" className="btn ghost sm settings-danger" disabled={busy === 'reset'} onClick={() => setConfirmAction('reset')}>
             <RotateCcw />{busy === 'reset' ? '恢复中…' : '恢复默认'}
           </button>
         </div>
@@ -2046,6 +2078,32 @@ function StorageSettings({ settings, onChange, onReset }: {
         填绝对路径后保存，例如 <code>D:\Models\PerchDock</code>。已有模型不会自动搬迁；下载进行中不能切换目录。
         旧目录里的文件仍留在原处，需要时手动移动过来再回到「我的模型」刷新。
       </p>
+
+      <ConfirmDialog
+        open={confirmAction === 'updates'}
+        title="清理更新缓存？"
+        detail="将删除已下载的安装包、增量包和检查缓存。模型、会话、偏好设置不受影响；此操作不能撤销。"
+        confirmLabel="清理更新缓存"
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => void cleanupUpdates()}
+      />
+      <ConfirmDialog
+        open={confirmAction === 'logs'}
+        title="清理运行日志？"
+        detail="将删除 logs 目录下的 *.log，正在写入的文件会跳过。agent-audit.jsonl、模型、会话和诊断日志不受影响。"
+        confirmLabel="清理运行日志"
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => void cleanupLogs()}
+      />
+      <ConfirmDialog
+        open={confirmAction === 'reset'}
+        title="恢复全部设置？"
+        detail="主题、推理、下载、更新与联网授权等偏好将恢复默认。模型、会话、记忆、已下载文件和模型来源 Token 不会删除；此操作不能撤销。"
+        confirmLabel="恢复默认设置"
+        busy={busy === 'reset'}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => void resetAll()}
+      />
     </>
   )
 }
@@ -2058,13 +2116,9 @@ function DiagnosticSettings({ settings, onChange }: {
 }) {
   const [status, setStatus] = useState<DiagnosticLogStatus | null>(null)
   const [tail, setTail] = useState('')
-  const [days, setDays] = useState(String(settings.diagnosticLogDays))
-  const [size, setSize] = useState(String(settings.diagnosticLogSizeMb))
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
-
-  useEffect(() => { setDays(String(settings.diagnosticLogDays)) }, [settings.diagnosticLogDays])
-  useEffect(() => { setSize(String(settings.diagnosticLogSizeMb)) }, [settings.diagnosticLogSizeMb])
+  const [confirmClear, setConfirmClear] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -2105,7 +2159,7 @@ function DiagnosticSettings({ settings, onChange }: {
   }
 
   async function cleanup() {
-    if (!window.confirm('清空诊断日志？会删除 logs/app 与 logs/chat 下的文件，不影响更新日志、模型和会话。')) return
+    setConfirmClear(false)
     setBusy('clear')
     setNote('')
     try {
@@ -2136,16 +2190,6 @@ function DiagnosticSettings({ settings, onChange }: {
     }
   }
 
-  function applyDays() {
-    const value = Number(days)
-    onChange({ diagnosticLogDays: Number.isFinite(value) ? Math.max(1, Math.min(365, Math.trunc(value))) : 7 })
-  }
-
-  function applySize() {
-    const value = Number(size)
-    onChange({ diagnosticLogSizeMb: Number.isFinite(value) ? Math.max(5, Math.min(2000, Math.trunc(value))) : 100 })
-  }
-
   const appLine = status?.currentAppFile ? status.currentAppFile.split(/[\\/]/).pop() : ''
   const chatLine = status?.currentChatFile ? status.currentChatFile.split(/[\\/]/).pop() : ''
   const previewLines = tail.split(/\r?\n/).filter(Boolean).slice(-200)
@@ -2153,8 +2197,8 @@ function DiagnosticSettings({ settings, onChange }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <BlockTitle id="diagnostics-record" level="group" />
-        <div className="setting-row">
+        <BlockTitle id="diagnostics-record" />
+        <div className="setting-row" id="setting-diagnostic-enabled">
           <div className="setting-copy">
             <div className="setting-name">本地诊断日志</div>
             <div className="setting-desc">
@@ -2169,14 +2213,14 @@ function DiagnosticSettings({ settings, onChange }: {
           />
         </div>
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-diagnostic-retention">
           <div className="setting-copy">
             <div className="setting-name">保留方式</div>
             <div className="setting-desc">超过阈值后从最旧的文件开始删除；正在写入的应用日志与当前会话日志不会被删。</div>
           </div>
           <div className="segmented" role="group" aria-label="日志保留方式">
-            <button type="button" className={settings.diagnosticLogMode === 'days' ? 'active' : ''} onClick={() => onChange({ diagnosticLogMode: 'days' })}>按天数</button>
-            <button type="button" className={settings.diagnosticLogMode === 'size' ? 'active' : ''} onClick={() => onChange({ diagnosticLogMode: 'size' })}>按总量</button>
+            <button aria-pressed={settings.diagnosticLogMode === 'days'} type="button" className={settings.diagnosticLogMode === 'days' ? 'active' : ''} onClick={() => onChange({ diagnosticLogMode: 'days' })}>按天数</button>
+            <button aria-pressed={settings.diagnosticLogMode === 'size'} type="button" className={settings.diagnosticLogMode === 'size' ? 'active' : ''} onClick={() => onChange({ diagnosticLogMode: 'size' })}>按总量</button>
           </div>
         </div>
 
@@ -2186,19 +2230,7 @@ function DiagnosticSettings({ settings, onChange }: {
               <div className="setting-name">保留天数</div>
               <div className="setting-desc">1–365 天。按文件最后写入时间计算，过期文件会在下一次检查时删除。</div>
             </div>
-            <div className="settings-number-group">
-              <input
-                className="settings-input settings-number"
-                type="number"
-                min={1}
-                max={365}
-                value={days}
-                aria-label="日志保留天数"
-                onChange={e => setDays(e.target.value)}
-                onBlur={applyDays}
-              />
-              <span className="settings-unit">天</span>
-            </div>
+            <NumberField label="日志保留天数" value={settings.diagnosticLogDays} min={1} max={365} unit="天" onCommit={value => onChange({ diagnosticLogDays: value })} />
           </div>
         ) : (
           <div className="setting-row">
@@ -2206,19 +2238,7 @@ function DiagnosticSettings({ settings, onChange }: {
               <div className="setting-name">总大小上限</div>
               <div className="setting-desc">5–2000 MB。应用日志与对话日志共用这一份预算，从最旧文件开始删。</div>
             </div>
-            <div className="settings-number-group">
-              <input
-                className="settings-input settings-number"
-                type="number"
-                min={5}
-                max={2000}
-                value={size}
-                aria-label="日志总大小上限"
-                onChange={e => setSize(e.target.value)}
-                onBlur={applySize}
-              />
-              <span className="settings-unit">MB</span>
-            </div>
+            <NumberField label="日志总大小上限" value={settings.diagnosticLogSizeMb} min={5} max={2000} unit="MB" onCommit={value => onChange({ diagnosticLogSizeMb: value })} />
           </div>
         )}
 
@@ -2239,7 +2259,10 @@ function DiagnosticSettings({ settings, onChange }: {
           </>
         )}
 
-        <BlockTitle id="diagnostics-view" level="group" />
+      </section>
+
+      <section className="settings-card settings-detail-card" id="diagnostic-log-view">
+        <BlockTitle id="diagnostics-view" hint="按会话分文件，便于定位；预览只读最近 200 行。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">日志目录</div>
@@ -2261,7 +2284,7 @@ function DiagnosticSettings({ settings, onChange }: {
               <RefreshCw />{busy === 'preview' ? '刷新中…' : '刷新'}
             </button>
             <button type="button" className="btn ghost sm" onClick={() => void copy()}><Copy />复制</button>
-            <button type="button" className="btn ghost sm settings-danger" disabled={busy === 'clear'} onClick={() => void cleanup()}>
+            <button type="button" className="btn ghost sm settings-danger" disabled={busy === 'clear'} onClick={() => setConfirmClear(true)}>
               <Trash2 />{busy === 'clear' ? '清理中…' : '清空'}
             </button>
           </div>
@@ -2278,6 +2301,15 @@ function DiagnosticSettings({ settings, onChange }: {
           默认关闭；开启后按当前阈值自动清理。日志用于排障，不参与云同步，也不会随会话记忆一起清空。
         </div>
       </section>
+      <ConfirmDialog
+        open={confirmClear}
+        title="清空诊断日志？"
+        detail="将删除 logs/app 与 logs/chat 下的诊断文件。更新日志、agent-audit.jsonl、模型和会话不受影响；正在写入的当前文件会保留。"
+        confirmLabel="清空诊断日志"
+        busy={busy === 'clear'}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void cleanup()}
+      />
     </>
   )
 }
@@ -2304,6 +2336,7 @@ function AgentSettings({ settings, onChange }: {
   const [memory, setMemory] = useState<AgentMemoryInfo | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
 
   function loadMemory() {
     void agentApi.memory().then(setMemory).catch(() => setNote('读取记忆失败，稍后重试。'))
@@ -2311,7 +2344,7 @@ function AgentSettings({ settings, onChange }: {
   useEffect(loadMemory, [])
 
   async function clearAll() {
-    if (!window.confirm('清空当前工作目录的会话记忆与备忘？审计日志和项目经验（.tianshu/lessons.md）不会删除。')) return
+    setConfirmClear(false)
     setBusy(true)
     setNote('')
     try {
@@ -2333,7 +2366,7 @@ function AgentSettings({ settings, onChange }: {
     <>
       <section className="settings-card settings-detail-card">
         <BlockTitle id="agent-network" />
-        <div className="setting-row">
+        <div className="setting-row" id="setting-agent-network">
           <div className="setting-copy">
             <div className="setting-name">允许代理联网读取网页</div>
             <div className="setting-desc">
@@ -2350,7 +2383,7 @@ function AgentSettings({ settings, onChange }: {
       </section>
 
       <section className="settings-card settings-detail-card">
-        <div className="sources-head" id="settings-block-agent-memory">
+        <div className="sources-head" id="agent-memory-title">
           <div>
             <div className="setting-name">本机记忆</div>
             <div className="setting-desc">当前工作目录：<code>{memory?.workspace || '%APPDATA%\\PerchDock\\workspace'}</code></div>
@@ -2363,7 +2396,7 @@ function AgentSettings({ settings, onChange }: {
           <div className="settings-stat"><span>全局备忘</span><strong>{globalNotes}</strong></div>
         </div>
         <div className="settings-actions">
-          <button type="button" className="btn ghost sm settings-danger" disabled={busy} onClick={() => void clearAll()}>
+          <button type="button" className="btn ghost sm settings-danger" disabled={busy} onClick={() => setConfirmClear(true)}>
             <Trash2 />{busy ? '清空中…' : '清空记忆'}
           </button>
           <button type="button" className="btn ghost sm" onClick={loadMemory}><RefreshCw />刷新</button>
@@ -2373,6 +2406,15 @@ function AgentSettings({ settings, onChange }: {
         </div>
         {note && <div className="settings-note" style={{ paddingLeft: 0 }}>{note}</div>}
       </section>
+      <ConfirmDialog
+        open={confirmClear}
+        title="清空本机记忆？"
+        detail="将删除会话记忆、当前工作目录备忘和全局备忘。agent-audit.jsonl 与项目经验 .tianshu/lessons.md 会保留；删除后无法恢复。"
+        confirmLabel="清空记忆"
+        busy={busy}
+        onCancel={() => setConfirmClear(false)}
+        onConfirm={() => void clearAll()}
+      />
     </>
   )
 }
@@ -2385,10 +2427,11 @@ function formatClock(value: string) {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
+function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes, saveSettingsNow }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
   onOpenReleaseNotes: (origin?: HTMLElement) => void
+  saveSettingsNow: () => Promise<AppSettings>
 }) {
   const [check, setCheck] = useState<UpdateCheck | null>(null)
   const [checking, setChecking] = useState(false)
@@ -2445,7 +2488,8 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
     try {
       onChange({ updateChannel: next })
       setStepBack('')
-      const saved = await api.saveSettings({ ...settings, updateChannel: next }).catch(() => null)
+      let saved: AppSettings | null = null
+      try { saved = await saveSettingsNow() } catch { saved = null }
       if (!saved) {
         onChange({ updateChannel: settings.updateChannel })
         setNoticeTone('error')
@@ -2555,13 +2599,13 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <BlockTitle id="update-auto" level="group" />
-        <div className="setting-row">
+        <BlockTitle id="update-auto" />
+        <div className="setting-row" id="setting-auto-update">
           <div className="setting-copy">
-            <div className="setting-name">启动时自动检查更新</div>
-            <div className="setting-desc">打开应用后读取公开仓库的最新 Release，发现新版本才提示；关闭后应用不会主动请求 GitHub。</div>
+            <div className="setting-name">自动检查更新</div>
+            <div className="setting-desc">启动后先检查一次，之后每 6 小时检查一次；窗口重新获得焦点时也会补查。关闭后应用不会主动请求 GitHub。</div>
           </div>
-          <Toggle checked={settings.autoCheckUpdate} label="启动时自动检查更新" onChange={next => onChange({ autoCheckUpdate: next })} />
+          <Toggle checked={settings.autoCheckUpdate} label="自动检查更新" onChange={next => onChange({ autoCheckUpdate: next })} />
         </div>
 
         <div className="setting-row">
@@ -2572,7 +2616,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
           <Toggle checked={settings.autoDownloadUpdate} label="发现新版本时自动下载" onChange={next => onChange({ autoDownloadUpdate: next })} />
         </div>
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-delta-update">
           <div className="setting-copy">
             <div className="setting-name">优先使用增量更新</div>
             <div className="setting-desc">默认开启：升级时只下载改动过的文件（约几 MB），在退出后覆盖并校验；增量不可用或还原失败会自动改用完整安装包。</div>
@@ -2580,7 +2624,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
           <Toggle checked={settings.deltaUpdate} label="优先使用增量更新" onChange={next => onChange({ deltaUpdate: next })} />
         </div>
 
-        <div className="setting-row">
+        <div className="setting-row" id="setting-update-channel">
           <div className="setting-copy">
             <div className="setting-name">更新通道</div>
             <div className="setting-desc" id="update-channel-desc">
@@ -2620,7 +2664,10 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
           <Toggle checked={settings.autoInstallOnQuit} label="退出应用时自动安装" onChange={next => onChange({ autoInstallOnQuit: next })} />
         </div>
 
-        <BlockTitle id="update-state" level="group" />
+      </section>
+
+      <section className="settings-card settings-detail-card">
+        <BlockTitle id="update-state" hint="当前版本、通道与更新诊断。" />
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">更新诊断</div>
@@ -2749,7 +2796,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
               <div className="setting-name">
                 {check.downgrade
                   ? `换回正式版 v${check.latestVersion}`
-                  : `发现新版本 v${check.latestVersion}${check.latestVersion.includes('-') ? ' · 测试版' : ''}`}
+                  : `发现新版本 v${check.latestVersion}${check.latestVersion.includes('-') ? ' · 测试版' : check.currentVersion.includes('-') ? ' · 正式版' : ''}`}
               </div>
               <div className="setting-desc">
                 {releaseNameLabel(check.releaseName, check.latestVersion, check.publishedAt)}
@@ -2928,30 +2975,24 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes }: {
 
 /* ── 关于与公告 ─────────────────────────────────────────────────────── */
 
-function AboutSettings({ onOpenGuide }: { onOpenGuide: () => void }) {
+function AboutSettings() {
   return (
     <section className="settings-card settings-detail-card">
       <div className="about-hero" id="settings-block-about-info">
         <div className="about-mark"><BrandMark size={60} /></div>
         <div>
           <div className="about-name">栖坞</div>
-          <div className="about-sub">v{APP_VERSION} · Tauri 2 + React · Miuix 设计规范</div>
+          <div className="about-sub">v{APP_VERSION} · Tauri 2 + React · 静墨设计语言</div>
         </div>
       </div>
       <div className="about-facts">
         <div className="about-fact"><span>应用框架</span><strong>Tauri 2 + React</strong></div>
-        <div className="about-fact"><span>设计规范</span><strong>Miuix 蓝 #3482FF · 16dp 圆角</strong></div>
+        <div className="about-fact"><span>设计规范</span><strong>静墨 · 墨色中性阶 · 七级字阶</strong></div>
         <div className="about-fact"><span>窗口材质</span><strong>默认亚克力 · 云母原生色调 · 纯色不透明</strong></div>
         <div className="about-fact"><span>数据存储</span><strong>模型、会话与偏好均保存在本机</strong></div>
         <div className="about-fact"><span>前端许可</span><strong>公开库 perchdock-ui；许可见仓库 LICENSE</strong></div>
-        <div className="about-fact">
-          <span>上手清单</span>
-          <span>
-            <button type="button" className="btn ghost sm" onClick={onOpenGuide}><Compass />打开清单</button>
-          </span>
-        </div>
       </div>
-      <p className="about-note">启动页与启动动画于 v3.5.0 加入；首次启动会出现四步上手清单（选模型、下载、对话、工作区），按真实使用自动打勾，之后可从此页或侧栏重新打开。</p>
+      <p className="about-note">启动页与启动动画于 v3.5.0 加入；四步上手清单在本分类的第一张卡片里，按真实使用自动打勾。</p>
     </section>
   )
 }
@@ -3063,7 +3104,7 @@ function UpdateSettings({ channel }: { channel: 'stable' | 'beta' }) {
                     <h4>外观与数据</h4>
                     <ul>
                       <li>启动页、上手清单与侧栏入口</li>
-                      <li>Miuix 设计规范，浅色 / 深色 / 跟随系统</li>
+                      <li>静墨设计语言，浅色 / 深色 / 跟随系统</li>
                       <li>亚克力 / 云母 / 纯色材质与强调色</li>
                       <li>关闭主窗口收进系统托盘，左键恢复、右键菜单退出</li>
                       <li>访问凭据只保存在本机，不通过界面回传</li>
@@ -3121,472 +3162,606 @@ function UpdateSettings({ channel }: { channel: 'stable' | 'beta' }) {
   )
 }
 
+
 /* ── 设置导航与内容 ─────────────────────────────────────────────────── */
 
-type SearchEntry = { section: SettingsSection; group: string; title: string; keywords: string }
+type SearchEntry = {
+  page: SettingsPageId
+  title: string
+  keywords: string
+  targetId: string
+}
 
 const searchIndex: SearchEntry[] = [
-  { section: 'appearance', group: '外观与主题', title: '实时预览', keywords: '预览 外观 主题 色板 材质 通透度 强调色 对比度 代码块' },
-  { section: 'appearance', group: '外观与主题', title: '主题与深浅色', keywords: '主题 浅色 深色 跟随系统 外观' },
-  { section: 'appearance', group: '外观与主题', title: '定时主题', keywords: '定时 主题 时间 自动切换 浅色开始 深色开始 跨午夜 日落' },
-  { section: 'appearance', group: '外观与主题', title: '界面色板', keywords: '色板 色卡 配色 底色 中性 暖砂 冷雾 青瓷 暮紫 自定义 种子色 浓度' },
-  { section: 'appearance', group: '外观与主题', title: '窗口材质', keywords: '材质 亚克力 云母 纯色 透明 壁纸' },
-  { section: 'appearance', group: '外观与主题', title: '材质通透度', keywords: '材质 通透 厚实 标准 透明度 壁纸 亚克力 云母' },
-  { section: 'appearance', group: '外观与主题', title: '强调色', keywords: '强调色 颜色 配色 蓝 自定义 HEX' },
-  { section: 'appearance', group: '外观与主题', title: '对比度', keywords: '对比度 高对比 文字 描边 无障碍 强光' },
-  { section: 'appearance', group: '外观与主题', title: '代码块配色', keywords: '代码块 代码 配色 语法高亮 浅色 深色 跟随主题' },
-  { section: 'appearance', group: '外观与主题', title: '页面动画', keywords: '动画 过渡 换页 动效 开关 浮层 一镜到底' },
-  { section: 'appearance', group: '外观与主题', title: '换页效果', keywords: '换页 效果 一镜到底 上浮 淡入 推移 动画 过渡 镜头' },
-  { section: 'accessibility', group: '无障碍', title: '高对比模式', keywords: '无障碍 高对比 对比度 视力 弱视 文字 描边 强光' },
-  { section: 'accessibility', group: '无障碍', title: '减少动态效果', keywords: '无障碍 动画 动效 减少动态 换页 过渡 晕动' },
-  { section: 'accessibility', group: '无障碍', title: '放大点击区域', keywords: '无障碍 点击 区域 触控 按钮 目标 手部 44px' },
-  { section: 'accessibility', group: '无障碍', title: '跳到主要内容', keywords: '无障碍 跳转 主要内容 跳过 导航 键盘 skip link' },
-  { section: 'accessibility', group: '无障碍', title: '强化键盘焦点', keywords: '无障碍 键盘 焦点 Tab 焦点环 外环 描边' },
-  { section: 'accessibility', group: '无障碍', title: '宽松阅读行距', keywords: '无障碍 行距 阅读 正文 公告 说明 宽松' },
-  { section: 'accessibility', group: '无障碍', title: '屏幕阅读器播报', keywords: '无障碍 屏幕阅读器 读屏 aria-live 播报 朗读' },
-  { section: 'startup', group: '启动与窗口', title: '启动页动画', keywords: '启动页 动画 快速 完整 跳过' },
-  { section: 'startup', group: '启动与窗口', title: '启动后打开', keywords: '启动 页面 模型库 对话 上次页面' },
-  { section: 'startup', group: '启动与窗口', title: '关闭窗口时收进托盘', keywords: '托盘 关闭 退出 最小化 后台' },
-  { section: 'startup', group: '启动与窗口', title: '开机自启与登录最小化', keywords: '开机 自启 启动 登录 注册表 Run 托盘' },
-  { section: 'inference', group: '模型与推理', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动' },
-  { section: 'inference', group: '模型与推理', title: '硬件与显存', keywords: '处理器 cpu 内存 显卡 显存 预算 硬件' },
-  { section: 'inference', group: '模型与推理', title: '显卡加速组件', keywords: 'gpu vulkan 加速 组件 安装 卸载' },
-  { section: 'inference', group: '模型与推理', title: '上下文窗口与 GPU 层数', keywords: '上下文 窗口 context gpu 层数 线程 高级参数 显存' },
-  { section: 'inference', group: '模型与推理', title: 'Edge0 连接', keywords: 'edge0 无界方舟 服务 地址 别名 权重' },
-  { section: 'inference', group: '模型与推理', title: '模型来源', keywords: '模型来源 魔搭 modelscope huggingface opencsg token' },
-  { section: 'storage', group: '存储与数据', title: '数据与模型目录', keywords: '目录 路径 数据 模型 换盘 磁盘 空间' },
-  { section: 'storage', group: '存储与数据', title: '清理更新缓存', keywords: '清理 更新 缓存 安装包 增量包 空间' },
-  { section: 'storage', group: '存储与数据', title: '清理运行日志', keywords: '日志 清理 log 审计' },
-  { section: 'storage', group: '存储与数据', title: '同时下载数与限速', keywords: '下载 并发 限速 速度 kb mb 同时' },
-  { section: 'storage', group: '存储与数据', title: '下载完成通知', keywords: '通知 下载完成 任务栏 提示' },
-  { section: 'storage', group: '存储与数据', title: '恢复默认设置', keywords: '恢复 默认 重置 reset' },
-  { section: 'agent', group: 'Agent 与联网', title: '代理联网读取网页', keywords: '联网 网页 web_fetch 代理 搜索 子体' },
-  { section: 'agent', group: 'Agent 与联网', title: '本机记忆与清空', keywords: '记忆 备忘 会话 清空 memory' },
-  { section: 'chat', group: '对话与输入', title: '发送快捷键', keywords: '发送 Enter Ctrl 回车 快捷键 换行' },
-  { section: 'chat', group: '对话与输入', title: '对话字号', keywords: '字号 字体 大小 阅读 对话' },
-  { section: 'chat', group: '对话与输入', title: '长行自动换行', keywords: '换行 代码 日志 横向滚动 长行' },
-  { section: 'chat', group: '对话与输入', title: '工作显示', keywords: '工作显示 步骤 工具 调用 思考 详细 普通 缩略 展开 折叠 任务' },
-  { section: 'chat', group: '对话与输入', title: '默认 Agent 形态', keywords: '默认 形态 办公 编程 agent' },
-  { section: 'fonts', group: '字体库', title: '对话阅读字体', keywords: '字体 字体库 阅读 系统字体 MiSans 宋体 黑体' },
-  { section: 'fonts', group: '字体库', title: '搜索与下载字体', keywords: '字体 搜索 下载 预览 多语言 简体中文 日文 韩文 阿拉伯文' },
-  { section: 'fonts', group: '字体库', title: '上传自己的字体', keywords: '上传 字体 ttf otf woff 自定义' },
-  { section: 'update', group: '更新与公告', title: '自动检查与自动下载', keywords: '更新 检查 自动下载 升级' },
-  { section: 'update', group: '更新与公告', title: '更新通道', keywords: '测试版 beta 正式版 通道 灰度' },
-  { section: 'update', group: '更新与公告', title: '增量更新与退出安装', keywords: '增量 delta 退出 安装 重启' },
-  { section: 'update', group: '更新与公告', title: '更新诊断', keywords: '诊断 日志 复制 更新失败' },
-  { section: 'diagnostics', group: '日志与诊断', title: '开启本地诊断日志', keywords: '日志 诊断 log 开启 关闭 实时 留存' },
-  { section: 'diagnostics', group: '日志与诊断', title: '按天数或按总量保留', keywords: '日志 保留 天数 总大小 清理 自动删除' },
-  { section: 'diagnostics', group: '日志与诊断', title: '日志占用与预览', keywords: '日志 占用 大小 文件 预览 最近 复制 清空' },
-  { section: 'about', group: '关于', title: '关于栖坞', keywords: '关于 版本 框架 许可 上手清单 上手指引' },
-  { section: 'updates', group: '更新与公告', title: '版本更新公告', keywords: '版本 更新 公告 release notes 历史 本版 修复说明 更新说明' },
+  { page: 'appearance', title: '主题预设', keywords: '外观 主题 预设 导入 导出 JSON 备份', targetId: 'settings-block-appearance-theme' },
+  { page: 'appearance', title: '主题与深浅色', keywords: '浅色 深色 跟随系统 定时 日落 时间', targetId: 'setting-theme' },
+  { page: 'appearance', title: '视觉皮肤 / 液态玻璃', keywords: '皮肤 墨色 液态玻璃 毛玻璃 模糊 半透明 折射 色散 透镜 气泡 光影 圆角', targetId: 'setting-skin' },
+  { page: 'appearance', title: '界面色板与自定义颜色', keywords: '色板 配色 底色 中性 暖砂 冷雾 青瓷 暮紫 种子色 浓度 HEX', targetId: 'settings-block-appearance-palette' },
+  { page: 'appearance', title: '窗口材质与通透度', keywords: '云母 亚克力 模糊 纯色 透明 壁纸 深度', targetId: 'settings-block-appearance-window' },
+  { page: 'appearance', title: '圆角、密度与界面字号', keywords: '圆角 直角 圆润 紧凑 标准 宽松 字号 缩放', targetId: 'settings-block-appearance-window' },
+  { page: 'appearance', title: '强调色与深浅分套', keywords: '强调色 颜色 蓝色 HEX 深色 浅色 分套', targetId: 'settings-block-appearance-accent' },
+  { page: 'appearance', title: '对比度 / 高对比模式', keywords: '高对比 文字 描边 选中底 无障碍 强光 视力', targetId: 'setting-contrast' },
+  { page: 'appearance', title: '页面动画 / 减少动态效果', keywords: '动画 动效 减少动态 晕动 浮层 直接切换 无障碍', targetId: 'setting-motion' },
+  { page: 'appearance', title: '换页效果', keywords: '一镜到底 上浮 淡入 推移 转场 镜头', targetId: 'setting-page-transition' },
+  { page: 'accessibility', title: '放大点击区域', keywords: '无障碍 触控 按钮 目标 手部 44px', targetId: 'setting-large-targets' },
+  { page: 'accessibility', title: '跳到主要内容', keywords: '无障碍 跳转 主要内容 skip link 键盘', targetId: 'setting-skip-link' },
+  { page: 'accessibility', title: '强化键盘焦点', keywords: '无障碍 键盘 Tab 焦点环 外环 描边', targetId: 'setting-focus-boost' },
+  { page: 'accessibility', title: '宽松阅读行距', keywords: '无障碍 行距 阅读 正文 公告 宽松', targetId: 'setting-relaxed-text-a11y' },
+  { page: 'accessibility', title: '屏幕阅读器播报', keywords: '读屏 aria-live 播报 朗读 无障碍', targetId: 'setting-announce-changes' },
+  { page: 'chat-input', title: '发送快捷键', keywords: 'Enter Ctrl 回车 换行 发送 快捷键', targetId: 'setting-send-key' },
+  { page: 'chat-input', title: '启动时默认 Agent', keywords: '默认形态 办公 编程 上次 agent 启动', targetId: 'setting-default-agent' },
+  { page: 'chat-reading', title: '对话字号', keywords: '字号 大小 阅读 消息 输入框', targetId: 'setting-chat-font-size' },
+  { page: 'chat-reading', title: '工作显示', keywords: '步骤 工具 调用 思考 详细 普通 缩略 展开 折叠 任务', targetId: 'setting-work-display' },
+  { page: 'chat-reading', title: '长行自动换行', keywords: '换行 代码 日志 横向滚动 长行', targetId: 'setting-chat-wrap' },
+  { page: 'chat-reading', title: '代码块配色', keywords: '代码 语法高亮 浅色 深色 跟随主题', targetId: 'setting-code-theme' },
+  { page: 'chat-reading', title: '宽松阅读行距', keywords: '阅读 行距 无障碍 长文', targetId: 'setting-relaxed-text' },
+  { page: 'fonts', title: '对话阅读字体与字体库', keywords: '字体 字号 MiSans 宋体 黑体 多语言 下载 预览 上传 ttf otf woff', targetId: 'font-library-title' },
+  { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
+  { page: 'agent', title: '本机记忆与清空', keywords: '记忆 备忘 会话 工作目录 全局 memory 删除', targetId: 'agent-memory-title' },
+  { page: 'backend', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动 切换', targetId: 'setting-backend' },
+  { page: 'backend', title: '硬件、显存与推理预算', keywords: '处理器 CPU 内存 显卡 GPU 显存 预算 设备', targetId: 'inference-hardware' },
+  { page: 'backend', title: '显卡加速组件', keywords: 'GPU Vulkan 加速 组件 安装 卸载 驱动', targetId: 'gpu-runtime-title' },
+  { page: 'backend', title: 'Edge0 连接与启动命令', keywords: 'edge0 无界方舟 服务 地址 别名 权重目录 测试连接', targetId: 'edge0-settings' },
+  { page: 'recommendations', title: '量化档位选择方式', keywords: '模型 下载 权重 量化 q4 q5 q6 q8 自动 手动 固定', targetId: 'setting-weight-mode' },
+  { page: 'recommendations', title: '首选量化', keywords: '固定档位 首选 Q4 Q5 Q6 Q8 FP16', targetId: 'setting-preferred-quant' },
+  { page: 'recommendations', title: '推荐偏好', keywords: '均衡 质量 速度 排序 推荐', targetId: 'setting-recommend-preference' },
+  { page: 'recommendations', title: '评估上下文', keywords: '上下文 长度 KV 缓存 显存 推荐 fit 4K 8K 16K 32K', targetId: 'setting-fit-context' },
+  { page: 'recommendations', title: '允许 CPU 卸载', keywords: 'CPU offload 显存 分层 推荐', targetId: 'setting-cpu-offload' },
+  { page: 'recommendations', title: 'KV 缓存精度', keywords: 'KV cache f16 q8 q4 量化 显存', targetId: 'setting-kv-cache' },
+  { page: 'recommendations', title: 'Flash Attention', keywords: '注意力 加速 量化 KV 依赖', targetId: 'setting-flash-attention' },
+  { page: 'recommendations', title: '实测校准', keywords: '性能 测速 pp tg tok/s 样本 采集 推荐', targetId: 'setting-measured-performance' },
+  { page: 'recommendations', title: '最低解码速度', keywords: '慢速 阈值 tok/s 排序 提示', targetId: 'setting-min-decode' },
+  { page: 'sources', title: '模型来源与 OpenCSG Token', keywords: '魔搭 modelscope huggingface opencsg 国际站 来源 凭据 Access Token', targetId: 'model-sources-title' },
+  { page: 'inference-advanced', title: '上下文窗口、GPU 层数与线程', keywords: 'context GPU layers threads 高级推理 显存 CPU 重启模型 12800', targetId: 'inference-advanced-settings' },
+  { page: 'downloads', title: '同时下载数', keywords: '并发 同时 队列 路 排队 热更新', targetId: 'setting-download-concurrency' },
+  { page: 'downloads', title: '单任务限速', keywords: '下载 限速 速度 KB/s MB/s 0 不限速', targetId: 'setting-download-limit' },
+  { page: 'downloads', title: '下载体积上限', keywords: 'GB 大小 限制 队列合计 选源 磁盘', targetId: 'setting-download-max' },
+  { page: 'downloads', title: '下载完成通知', keywords: '通知 任务栏 提示 下载完成 toast', targetId: 'setting-download-notify' },
+  { page: 'storage', title: '数据目录与模型下载目录', keywords: '路径 换盘 模型 数据 会话 目录 保存 打开', targetId: 'storage-directories' },
+  { page: 'storage', title: '磁盘占用与剩余空间', keywords: '模型 占用 更新缓存 日志 剩余空间 磁盘', targetId: 'storage-usage' },
+  { page: 'storage', title: '清理更新缓存', keywords: '更新 安装包 增量包 检查缓存 清理 空间', targetId: 'setting-cleanup-updates' },
+  { page: 'storage', title: '清理运行日志', keywords: 'log 运行日志 清理 审计 保留', targetId: 'setting-cleanup-logs' },
+  { page: 'storage', title: '恢复全部默认设置', keywords: '恢复 默认 重置 reset 偏好 危险', targetId: 'setting-reset-all' },
+  { page: 'startup', title: '启动页动画', keywords: '启动 动画 完整 快速 Splash', targetId: 'setting-startup-splash' },
+  { page: 'startup', title: '启动后打开', keywords: '启动 落点 模型库 对话 上次页面', targetId: 'setting-startup-page' },
+  { page: 'startup', title: '关闭窗口时收进托盘', keywords: '关闭 退出 托盘 后台 内核', targetId: 'setting-close-tray' },
+  { page: 'startup', title: '开机自启与登录最小化', keywords: '开机 自启 登录 Windows Run 注册表 托盘 最小化', targetId: 'startup-autostart-panel' },
+  { page: 'diagnostics', title: '开启本地诊断日志', keywords: '日志 诊断 log 开启 关闭 对话正文 本机', targetId: 'setting-diagnostic-enabled' },
+  { page: 'diagnostics', title: '按天数或总量保留', keywords: '保留 天数 总大小 MB 自动清理 阈值', targetId: 'setting-diagnostic-retention' },
+  { page: 'diagnostics', title: '日志占用、预览、复制与清空', keywords: '最近 200 行 文件数 占用 目录 复制 清空', targetId: 'diagnostic-log-view' },
+  { page: 'update', title: '自动检查、下载与退出安装', keywords: '更新 检查 自动下载 退出 安装 重启', targetId: 'update-auto' },
+  { page: 'update', title: '优先使用增量更新', keywords: 'delta 增量 完整包 还原 失败', targetId: 'setting-delta-update' },
+  { page: 'update', title: '更新通道', keywords: '正式版 测试版 beta stable 灰度 换回', targetId: 'setting-update-channel' },
+  { page: 'update', title: '当前版本、立即检查与更新诊断', keywords: '版本 检查 更新失败 复制日志 上次更新 忽略', targetId: 'update-state' },
+  { page: 'release-notes', title: '版本更新公告', keywords: 'Release notes 历史 本版 修复 新增 优化 离线', targetId: 'settings-release-notes-title' },
+  { page: 'about-guide', title: '上手清单', keywords: '新手 引导 首次使用 四步 选模型 下载 对话 工作区 进度', targetId: 'getting-started-title' },
+  { page: 'about-guide', title: '关于栖坞、版本与许可', keywords: '关于 版本 框架 设计规范 许可 开源边界 数据存储', targetId: 'about-info' },
 ]
 
-export function SettingsPage({ settings, onChange, onReset, hardware, onOpenGuide, jumpTo, onJumpHandled }: {
-  settings: AppSettings
-  onChange: (patch: Partial<AppSettings>) => void
-  onReset: (next: AppSettings) => void
-  hardware: HardwareProfile | null
-  onOpenGuide: () => void
-  jumpTo?: { section: 'update' | 'updates'; id: number } | null
-  onJumpHandled?: () => void
-}) {
-  // 左栏是常驻的五类导航；右栏直接显示当前分区，不再用「展开组 → 点行 → 返回」的层级栈。
-  // 左栏只由用户点按钮折叠，不做宽度或滚动触发的自动收起。
-  const [railCollapsed, setRailCollapsed] = useState(false)
-  const [activeSection, setActiveSection] = useState<SettingsSection>('appearance')
-  const [sourceState, setSourceState] = useState<ModelSourcesState | null>(null)
-  const [query, setQuery] = useState('')
-  const [sectionAnnouncement, setSectionAnnouncement] = useState('')
-  const paneRef = useRef<HTMLElement | null>(null)
-  const railNavRef = useRef<HTMLElement | null>(null)
-  const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
-  const searchRef = useRef<HTMLInputElement>(null)
-  const activeModule = moduleOf(activeSection)
+const PILL_ITEM_SELECTOR = 'button[data-pill-key]'
+/** 位移超过这个像素才算拖动，否则仍按点击切换。 */
+const PILL_DRAG_THRESHOLD = 5
 
-  const selectSection = (section: SettingsSection, focusHeading = false) => {
-    setActiveSection(section)
-    setQuery('')
-    if (!focusHeading) return
-    window.requestAnimationFrame(() => {
-      paneRef.current?.scrollTo({ top: 0 })
-      detailHeadingRef.current?.focus({ preventScroll: true })
-    })
+interface PillRect { x: number; y: number; w: number; h: number }
+interface PillItem { key: string; el: HTMLButtonElement; rect: PillRect; cx: number; cy: number }
+interface PillDragState {
+  pointerId: number
+  startX: number
+  startY: number
+  fromKey: string
+  moved: boolean
+  items: PillItem[]
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+  target: string
+}
+interface PillDragView { geometry: PillRect; target: string }
+
+function readPillItems(container: HTMLElement): PillItem[] {
+  const base = container.getBoundingClientRect()
+  const items: PillItem[] = []
+  for (const el of Array.from(container.querySelectorAll<HTMLButtonElement>(PILL_ITEM_SELECTOR))) {
+    const key = el.dataset.pillKey
+    if (!key) continue
+    const rect = el.getBoundingClientRect()
+    const x = rect.left - base.left + container.scrollLeft
+    const y = rect.top - base.top + container.scrollTop
+    items.push({ key, el, rect: { x, y, w: rect.width, h: rect.height }, cx: x + rect.width / 2, cy: y + rect.height / 2 })
+  }
+  return items
+}
+
+/**
+ * 设置页导航的选中气泡：既能点也能拖。
+ * 按住任一项拖过 5px 后气泡跟手移动（横向、纵向或窄屏换行后的二维网格都按中心距离找最近项），
+ * 松手落到最近一项才真正切换；没超过阈值仍是普通点击。气泡位置始终用 left / top 而非 transform，
+ * 避免透明窗口 + WebView2 合成层里留下残影；玻璃层会在过渡期间持续重绘。
+ */
+function useSlidingPill<K extends string>(activeKey: K, onActivate: (key: K) => void, itemKeys: readonly K[], visible = true) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<PillDragState | null>(null)
+  const suppressClick = useRef(false)
+  const [geometry, setGeometry] = useState<PillRect>({ x: 0, y: 0, w: 0, h: 0 })
+  const [ready, setReady] = useState(false)
+  const [drag, setDrag] = useState<PillDragView | null>(null)
+  const keysKey = itemKeys.join('|')
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container || !visible) return
+    const measure = () => {
+      const active = readPillItems(container).find(item => item.key === activeKey)
+      if (active) setGeometry(active.rect)
+    }
+    measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (observer) {
+      observer.observe(container)
+      for (const el of Array.from(container.querySelectorAll<HTMLElement>(PILL_ITEM_SELECTOR))) observer.observe(el)
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [activeKey, keysKey, visible])
+
+  useEffect(() => {
+    if (ready) return
+    const id = window.requestAnimationFrame(() => setReady(true))
+    return () => window.cancelAnimationFrame(id)
+  }, [ready])
+
+  function startDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    const container = containerRef.current
+    if (!container) return
+    const button = (event.target as Element).closest<HTMLButtonElement>(PILL_ITEM_SELECTOR)
+    if (!button || !container.contains(button)) return
+    const items = readPillItems(container)
+    const from = items.find(item => item.el === button)
+    if (!from) return
+    suppressClick.current = false
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      fromKey: from.key,
+      moved: false,
+      items,
+      minX: Math.min(...items.map(item => item.rect.x)),
+      maxX: Math.max(...items.map(item => item.rect.x)),
+      minY: Math.min(...items.map(item => item.rect.y)),
+      maxY: Math.max(...items.map(item => item.rect.y)),
+      target: from.key,
+    }
   }
 
-  const accentLabel = accentPresets.find(accent => accent.value.toUpperCase() === settings.accent.toUpperCase())?.name ?? '自定义强调色'
-  const cpuLabel = cleanCpuName(hardware?.cpuName)
-  const inferenceSummary = hardware
-    ? `${cpuLabel} · ${hardware.ramGb.toFixed(0)} GB · ${hardware.hasGpu ? hardware.gpuName : 'CPU 推理'}`
-    : '正在读取设备信息'
+  function moveDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = dragRef.current
+    if (!current || current.pointerId !== event.pointerId) return
+    const dx = event.clientX - current.startX
+    const dy = event.clientY - current.startY
+    if (!current.moved) {
+      if (Math.hypot(dx, dy) < PILL_DRAG_THRESHOLD) return
+      current.moved = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    const from = current.items.find(item => item.key === current.fromKey)
+    if (!from) return
+    const x = Math.min(Math.max(from.rect.x + dx, current.minX), current.maxX)
+    const y = Math.min(Math.max(from.rect.y + dy, current.minY), current.maxY)
+    const centerX = x + from.rect.w / 2
+    const centerY = y + from.rect.h / 2
+    let target = current.target
+    let best = Number.POSITIVE_INFINITY
+    for (const item of current.items) {
+      const distance = (item.cx - centerX) ** 2 + (item.cy - centerY) ** 2
+      if (distance < best) { best = distance; target = item.key }
+    }
+    current.target = target
+    setDrag({ geometry: { x, y, w: from.rect.w, h: from.rect.h }, target })
+  }
 
-  // 切换分区或开始搜索时右栏回到顶部；左栏选中态不变，滚动位置也不丢。
-  useEffect(() => {
-    if (paneRef.current) paneRef.current.scrollTop = 0
-  }, [activeSection, query])
+  function finishDrag(event: ReactPointerEvent<HTMLDivElement>, commit: boolean) {
+    const current = dragRef.current
+    if (!current || current.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    // 没超过阈值：按普通点击走，交给按钮的 onClick。
+    if (!current.moved) return
+    // 捕获后 pointerup 落在容器上，按钮通常收不到 click；这里再拦一道，避免个别浏览器补发 click。
+    suppressClick.current = true
+    window.setTimeout(() => { suppressClick.current = false }, 0)
+    setDrag(null)
+    if (!commit) return
+    if (current.target !== activeKey) onActivate(current.target as K)
+  }
 
-  // 从搜索或更新横幅跳到靠后的分区时，把左栏的选中项也带进可视区。
-  useEffect(() => {
-    const nav = railNavRef.current
-    const item = nav?.querySelector<HTMLElement>('.settings-rail-item.is-active')
-    if (!nav || !item) return
-    const navRect = nav.getBoundingClientRect()
-    const itemRect = item.getBoundingClientRect()
-    if (itemRect.top < navRect.top + 6) nav.scrollTop -= navRect.top + 6 - itemRect.top
-    else if (itemRect.bottom > navRect.bottom - 6) nav.scrollTop += itemRect.bottom - navRect.bottom + 6
-  }, [activeSection])
+  function consumeClick(action: () => void) {
+    if (suppressClick.current) { suppressClick.current = false; return }
+    action()
+  }
 
-  // 读屏只在用户真正切换分区时播报一次；标题焦点由 selectSection 按需接管。
-  useEffect(() => {
-    if (!settings.announceChanges) {
-      setSectionAnnouncement('')
+  const shown = drag ? drag.geometry : geometry
+  const pillStyle = {
+    '--pill-x': `${shown.x}px`,
+    '--pill-y': `${shown.y}px`,
+    '--pill-w': `${shown.w}px`,
+    '--pill-h': `${shown.h}px`,
+  } as CSSProperties
+
+  return {
+    containerRef,
+    ready,
+    dragging: drag !== null,
+    dropKey: drag?.target ?? null,
+    pillStyle,
+    consumeClick,
+    handlers: {
+      onPointerDown: startDrag,
+      onPointerMove: moveDrag,
+      onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => finishDrag(event, true),
+      onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => finishDrag(event, false),
+    },
+  }
+}
+
+function initialPage(): SettingsPageId {
+  try {
+    const value = sessionStorage.getItem('perchdock.settings.page') as SettingsPageId | null
+    if (value && allPages.includes(value)) return value
+  } catch { /* 隐私模式忽略 */ }
+  return 'appearance'
+}
+
+export function SettingsPage({ settings, onChange, hardware, guideSignals, onGuideNavigate, jumpTo, onJumpHandled, saveStatus, onRetrySave, saveSettingsNow, resetSettingsNow }: {
+  settings: AppSettings
+  onChange: (patch: Partial<AppSettings>) => void
+  onReset?: (next: AppSettings) => void
+  hardware: HardwareProfile | null
+  guideSignals: GuideSignals
+  onGuideNavigate: (page: PageKey) => void
+  jumpTo?: { section: 'update' | 'updates'; id: number } | null
+  onJumpHandled?: () => void
+  saveStatus: SettingsSaveStatus
+  onRetrySave: () => void
+  saveSettingsNow: () => Promise<AppSettings>
+  resetSettingsNow: () => Promise<AppSettings>
+}) {
+  const [activePage, setActivePage] = useState<SettingsPageId>(initialPage)
+  const [query, setQuery] = useState('')
+  const [announcement, setAnnouncement] = useState('')
+  const paneRef = useRef<HTMLElement | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const tabRefs = useRef<Partial<Record<SettingsModuleId, HTMLButtonElement | null>>>({})
+  const lastPages = useRef<Partial<Record<SettingsModuleId, SettingsPageId>>>({})
+  const searchOrigin = useRef<SettingsPageId>(activePage)
+  const pendingFocus = useRef<string | null>(null)
+  const pendingHeadingFocus = useRef(false)
+  const skipHeadingFocus = useRef(false)
+  const flashTimer = useRef<number | null>(null)
+  const activeModule = moduleOfPage(activePage)
+  const meta = pageMeta[activePage]
+  const searching = query.trim().length > 0
+  const tabsPill = useSlidingPill(activeModule, selectModule, moduleOrder)
+  const pagesPill = useSlidingPill(activePage, openPage, moduleMeta[activeModule].pages, !searching)
+
+  function rememberPage(page: SettingsPageId) {
+    const changed = page !== activePage
+    lastPages.current[moduleOfPage(page)] = page
+    setActivePage(page)
+    if (changed) pendingHeadingFocus.current = true
+    try { sessionStorage.setItem('perchdock.settings.page', page) } catch { /* 隐私模式忽略 */ }
+  }
+
+  function selectModule(id: SettingsModuleId) {
+    const remembered = lastPages.current[id]
+    const next = remembered && moduleMeta[id].pages.includes(remembered) ? remembered : moduleMeta[id].pages[0]
+    setQuery('')
+    rememberPage(next)
+  }
+
+  function openPage(page: SettingsPageId) {
+    setQuery('')
+    rememberPage(page)
+  }
+
+  function focusTarget(targetId: string) {
+    pendingFocus.current = targetId
+    flushPendingFocus()
+  }
+
+  function flushPendingFocus() {
+    const targetId = pendingFocus.current
+    if (!targetId || query) return
+    const target = document.getElementById(targetId)
+    if (!target) return
+    pendingFocus.current = null
+    if (flashTimer.current !== null) window.clearTimeout(flashTimer.current)
+    target.closest('details')?.setAttribute('open', '')
+    if (target instanceof HTMLDetailsElement) target.open = true
+    target.scrollIntoView({ block: 'center', behavior: 'auto' })
+    const focusable = target.matches('button, input, select, textarea, a[href], [tabindex]')
+      ? target
+      : target.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]')
+    if (focusable) focusable.focus({ preventScroll: true })
+    else {
+      target.setAttribute('tabindex', '-1')
+      target.focus({ preventScroll: true })
+    }
+    target.classList.add('settings-search-flash')
+    flashTimer.current = window.setTimeout(() => target.classList.remove('settings-search-flash'), 1600)
+  }
+
+  useLayoutEffect(() => {
+    if (pendingFocus.current) {
+      flushPendingFocus()
       return
     }
-    setSectionAnnouncement(`设置：${sectionMeta[activeSection].title}`)
-  }, [activeSection, settings.announceChanges])
+    if (pendingHeadingFocus.current && !query) {
+      pendingHeadingFocus.current = false
+      // 一级分类的键盘导航（← → Home End）焦点留在 tab 上，不被切页后的标题接管。
+      if (skipHeadingFocus.current) skipHeadingFocus.current = false
+      else document.getElementById('settings-page-title')?.focus({ preventScroll: true })
+    }
+  }, [activePage, query])
+
+  function openSearchResult(entry: SearchEntry) {
+    setQuery('')
+    rememberPage(entry.page)
+    focusTarget(entry.targetId)
+  }
+
+  useEffect(() => {
+    if (paneRef.current) paneRef.current.scrollTop = 0
+  }, [activePage, query])
+
+  useEffect(() => {
+    if (!settings.announceChanges) { setAnnouncement(''); return }
+    setAnnouncement(`设置：${meta.title}`)
+  }, [activePage, meta.title, settings.announceChanges])
 
   useEffect(() => {
     if (!jumpTo) return
-    selectSection(jumpTo.section, true)
+    if (jumpTo.section === 'updates') {
+      rememberPage('release-notes')
+      focusTarget('settings-release-notes-title')
+    } else {
+      rememberPage('update')
+      if (jumpTo.section === 'update') window.requestAnimationFrame(() => document.getElementById('settings-page-title')?.focus({ preventScroll: true }))
+    }
     onJumpHandled?.()
   }, [jumpTo?.id])
 
   useEffect(() => {
-    let alive = true
-    void api.sources().then(state => {
-      if (alive) setSourceState(state)
-    }).catch(() => { /* 读不到就按来源页自己的提示处理，不影响其他设置 */ })
-    return () => { alive = false }
-  }, [])
-
-  // Esc 清空搜索；Ctrl+, 聚焦左栏搜索框。设置页不再需要「回到首页」。
-  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && query) {
-        setQuery('')
-        searchRef.current?.focus()
-        return
-      }
       if ((event.ctrlKey || event.metaKey) && event.key === ',') {
         event.preventDefault()
-        if (railCollapsed) {
-          setRailCollapsed(false)
-          window.requestAnimationFrame(() => searchRef.current?.focus())
-        } else {
-          searchRef.current?.focus()
-        }
+        searchRef.current?.focus()
+        searchRef.current?.select()
+      } else if (event.key === 'Escape' && document.activeElement === searchRef.current && query) {
+        event.preventDefault()
+        setQuery('')
+        rememberPage(searchOrigin.current)
+        searchRef.current?.focus()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [query, railCollapsed])
-
-  const groups: Array<{
-    id: SettingsSection
-    title: string
-    summary: string
-    icon: (props: { size?: number }) => ReactElement
-  }> = [
-    {
-      id: 'appearance',
-      title: '外观与主题',
-      summary: '主题与定时 · 色板与自定义 · 窗口与版式 · 强调色与分套 · 对比度与代码块 · 动画与换页',
-      icon: ThemeIcon,
-    },
-    {
-      id: 'accessibility',
-      title: '无障碍',
-      summary: '视觉与动态 · 操作与导航 · 阅读与播报',
-      icon: AccessibilityIcon,
-    },
-    {
-      id: 'startup',
-      title: '启动与窗口',
-      summary: '启动 · 窗口行为 · 登录自启',
-      icon: StartupIcon,
-    },
-    {
-      id: 'inference',
-      title: '模型与推理',
-      summary: inferenceSummary,
-      icon: ModelIcon,
-    },
-    {
-      id: 'storage',
-      title: '存储与数据',
-      summary: '目录与清理 · 下载行为 · 重置偏好',
-      icon: StorageIcon,
-    },
-    {
-      id: 'agent',
-      title: 'Agent 与联网',
-      summary: '联网读取 · 本机记忆',
-      icon: AgentIcon,
-    },
-    {
-      id: 'chat',
-      title: '对话与输入',
-      summary: '输入与显示 · 默认形态',
-      icon: ChatIcon,
-    },
-    {
-      id: 'fonts',
-      title: '字体库',
-      summary: '对话阅读区 · 多语言 / 多风格 · 上传与预览',
-      icon: FontIcon,
-    },
-    {
-      id: 'update',
-      title: '更新与公告',
-      summary: '自动更新 · 当前版本与诊断',
-      icon: UpdateIcon,
-    },
-    {
-      id: 'diagnostics',
-      title: '日志与诊断',
-      summary: '日志记录 · 日志查看',
-      icon: LogIcon,
-    },
-    {
-      id: 'about',
-      title: '关于与许可',
-      summary: '版本、许可与开源边界 · 打开上手清单',
-      icon: AboutIcon,
-    },
-    {
-      id: 'updates',
-      title: '更新公告',
-      summary: 'v1.0.0 起每个版本的完整公告 · 当前版本置顶',
-      icon: UpdateIcon,
-    },
-  ]
-
-  const groupBadge = (id: SettingsSection): string => {
-    switch (id) {
-      case 'appearance': return themeLabel(settings.theme)
-      case 'accessibility': {
-        const adjusted = [
-          settings.contrast === 'high',
-          !settings.motion,
-          settings.focusBoost,
-          settings.largeTargets,
-          settings.relaxedText,
-          settings.announceChanges,
-          settings.skipLink,
-        ].filter(Boolean).length
-        return adjusted ? `${adjusted} 项已调整` : '默认'
-      }
-      case 'startup': return settings.startupSplash === 'quick' ? '快速启动' : '完整启动页'
-      case 'inference': return backendLabel(settings.backend)
-      case 'storage': return `${settings.downloadConcurrency} 路下载`
-      case 'agent': return settings.agentNetwork ? '联网已开启' : '联网已关闭'
-      case 'chat': return settings.chatSendKey === 'ctrl-enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
-      case 'fonts': return fontLabel(settings.chatFont)
-      case 'update': return `v${APP_VERSION}`
-      case 'diagnostics': return settings.diagnosticLogEnabled
-        ? `已开启 · ${settings.diagnosticLogMode === 'size' ? `${settings.diagnosticLogSizeMb} MB` : `${settings.diagnosticLogDays} 天`}`
-        : '默认关闭'
-      case 'about': return `v${getRuntimeVersion() || APP_VERSION}`
-      default: return ''
-    }
-  }
+  }, [query])
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return []
-    return searchIndex
-      .filter(item => `${item.title} ${item.keywords} ${item.group} ${moduleMeta[moduleOf(item.section)].title}`
-        .toLowerCase().includes(q))
-      .slice(0, 10)
+    return searchIndex.filter(item => {
+      const module = moduleMeta[moduleOfPage(item.page)]
+      return `${item.title} ${item.keywords} ${pageMeta[item.page].title} ${module.title}`.toLowerCase().includes(q)
+    })
   }, [query])
 
-  /** 左栏的一组：组头是五个一级分类，下面常驻列出该组的全部分区。 */
-  const renderRailGroup = (id: SettingsModuleId) => {
-    const meta = moduleMeta[id]
-    const Icon = meta.icon
-    return (
-      <div className={`settings-rail-group${activeModule === id ? ' is-active' : ''}`} key={id}>
-        <button
-          type="button"
-          className="settings-rail-group-head"
-          onClick={() => selectSection(meta.sections[0])}
-          aria-label={`打开${meta.title}，第一项${sectionMeta[meta.sections[0]].title}`}
-        >
-          <span className="settings-rail-group-icon" aria-hidden><Icon size={15} /></span>
-          <span className="settings-rail-group-title">{meta.title}</span>
-          <span className="settings-rail-group-count">{meta.sections.length}</span>
-        </button>
-        {meta.sections.map(section => (
-          <button
-            type="button"
-            key={section}
-            className={`settings-rail-item${activeSection === section ? ' is-active' : ''}`}
-            aria-current={activeSection === section ? 'page' : undefined}
-            onClick={() => selectSection(section)}
-          >
-            <span className={`settings-rail-dot${activeSection === section ? ' is-active' : ''}`} aria-hidden />
-            <span>{sectionMeta[section].title}</span>
-          </button>
-        ))}
-      </div>
-    )
+  function onTabKey(event: ReactKeyboardEvent<HTMLButtonElement>, id: SettingsModuleId) {
+    const at = moduleOrder.indexOf(id)
+    const last = moduleOrder.length - 1
+    const next = event.key === 'ArrowRight' ? moduleOrder[at === last ? 0 : at + 1]
+      : event.key === 'ArrowLeft' ? moduleOrder[at === 0 ? last : at - 1]
+      : event.key === 'Home' ? moduleOrder[0]
+      : event.key === 'End' ? moduleOrder[last] : null
+    if (!next) return
+    event.preventDefault()
+    skipHeadingFocus.current = true
+    selectModule(next)
+    tabRefs.current[next]?.focus()
   }
 
-  const renderSearchContent = () => (
-    <div className="settings-pane-inner">
-      <div className="settings-pane-head">
-        <div className="settings-pane-kicker"><Search size={13} aria-hidden /><span>搜索结果</span></div>
-        <h1 className="settings-pane-title">搜索设置</h1>
-        <p className="settings-pane-desc">在五个分类的所有分区里查找。点结果直接切到对应分区，左栏会同步选中。</p>
-      </div>
-      <div className="settings-search-results">
-        {matches.length > 0 ? matches.map(item => (
-          <button
-            type="button"
-            key={`${item.section}-${item.title}`}
-            className="settings-search-hit"
-            onClick={() => selectSection(item.section, true)}
-          >
-            <span className="settings-search-hit-group">{moduleMeta[moduleOf(item.section)].title}</span>
-            <span className="settings-search-hit-title">{item.title}</span>
-            <ChevronRight size={15} aria-hidden />
-          </button>
-        )) : (
-          <div className="settings-search-empty">没有匹配的设置项。换个词，或清空搜索回到当前分区。</div>
-        )}
-      </div>
-    </div>
-  )
-
-  const renderSectionContent = () => {
-    const meta = sectionMeta[activeSection]
-    const parent = moduleMeta[activeModule]
-    const item = groups.find(entry => entry.id === activeSection)
-    const Icon = item?.icon ?? SlidersHorizontal
-    const badge = groupBadge(activeSection)
-    return (
-      <div className="settings-pane-inner">
-        <div className="settings-pane-head">
-          <div className="settings-pane-kicker">
-            <span>{parent.title}</span>
-            <ChevronRight size={13} aria-hidden />
-            <span>{meta.eyebrow}</span>
-          </div>
-          <div className="settings-pane-title-row">
-            <span className="settings-pane-icon" aria-hidden><Icon size={20} /></span>
-            <h1 className="settings-pane-title" ref={detailHeadingRef} tabIndex={-1} aria-describedby="settings-section-desc">
-              {meta.title}
-            </h1>
-            {badge && <span className="settings-pane-badge">{badge}</span>}
-          </div>
-          <p className="settings-pane-desc" id="settings-section-desc">{meta.description}</p>
-        </div>
-        <div className="settings-detail-body">
-          <SectionToc ids={sectionBlocks[activeSection]} motion={settings.motion} />
-          {activeSection === 'appearance' && <AppearanceSettings settings={settings} onChange={onChange} />}
-          {activeSection === 'accessibility' && <AccessibilitySettings settings={settings} onChange={onChange} />}
-          {activeSection === 'startup' && <StartupSettings settings={settings} onChange={onChange} />}
-          {activeSection === 'inference' && (
-            <InferenceSettings
-              hardware={hardware}
-              settings={settings}
-              onChange={onChange}
-              onSourcesChange={setSourceState}
-            />
-          )}
-          {activeSection === 'storage' && <StorageSettings settings={settings} onChange={onChange} onReset={onReset} />}
-          {activeSection === 'agent' && <AgentSettings settings={settings} onChange={onChange} />}
-          {activeSection === 'chat' && <ChatSettings settings={settings} onChange={onChange} />}
-          {activeSection === 'fonts' && <FontLibrary value={settings.chatFont} onChange={onChange} />}
-          {activeSection === 'update' && (
-            <VersionUpdateSettings
-              settings={settings}
-              onChange={onChange}
-              onOpenReleaseNotes={() => selectSection('updates', true)}
-            />
-          )}
-          {activeSection === 'diagnostics' && <DiagnosticSettings settings={settings} onChange={onChange} />}
-          {activeSection === 'about' && <AboutSettings onOpenGuide={onOpenGuide} />}
-          {activeSection === 'updates' && <UpdateSettings channel={settings.updateChannel} />}
-        </div>
-      </div>
-    )
+  function pageBadge(page: SettingsPageId): string {
+    switch (page) {
+      case 'appearance': return themeLabel(settings.theme)
+      case 'accessibility': {
+        const count = [settings.contrast === 'high', !settings.motion, settings.focusBoost, settings.largeTargets, settings.relaxedText, settings.announceChanges, settings.skipLink].filter(Boolean).length
+        return count ? `${count} 项已调整` : '默认'
+      }
+      case 'chat-input': return settings.chatSendKey === 'ctrl-enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
+      case 'chat-reading': return settings.chatFontSize === 'large' ? '大字号' : settings.chatFontSize === 'small' ? '小字号' : '标准字号'
+      case 'fonts': return fontLabel(settings.chatFont)
+      case 'agent': return settings.agentNetwork ? '联网已开启' : '联网已关闭'
+      case 'backend': return backendLabel(settings.backend)
+      case 'recommendations': return settings.modelWeightMode === 'fixed' ? `固定 ${settings.modelPreferredQuant}` : settings.modelWeightMode === 'ask' ? '下载时选择' : '自动推荐'
+      case 'downloads': return `${settings.downloadConcurrency} 路下载`
+      case 'storage': return '本机数据'
+      case 'startup': return settings.startupSplash === 'quick' ? '快速启动' : '完整启动页'
+      case 'diagnostics': return settings.diagnosticLogEnabled ? '日志已开启' : '默认关闭'
+      case 'update': return `v${getRuntimeVersion() || APP_VERSION}`
+      case 'about-guide': {
+        const { finished, total } = guideProgress(guideSignals)
+        return `${finished} / ${total} 已完成`
+      }
+      default: return ''
+    }
   }
+
+  function renderPage(page: SettingsPageId) {
+    switch (page) {
+      case 'appearance': return (
+        <>
+          <div className="settings-appearance-preview"><AppearancePreview settings={settings} compact /></div>
+          <AppearanceSettings settings={settings} onChange={onChange} />
+        </>
+      )
+      case 'accessibility': return <AccessibilitySettings settings={settings} onChange={onChange} onOpenAppearance={target => { rememberPage('appearance'); focusTarget(target || 'setting-contrast') }} />
+      case 'chat-input': return <ChatSettings settings={settings} onChange={onChange} />
+      case 'chat-reading': return <ChatSettings settings={settings} onChange={onChange} part="reading" onOpenAccessibility={() => openPage('accessibility')} />
+      case 'fonts': return <FontLibrary value={settings.chatFont} onChange={onChange} />
+      case 'agent': return <AgentSettings settings={settings} onChange={onChange} />
+      case 'backend': return <InferenceSettings hardware={hardware} settings={settings} onChange={onChange} />
+      case 'recommendations': return (
+        <>
+          <ModelDownloadSettings settings={settings} onChange={onChange} />
+          <details className="settings-advanced" id="recommendation-advanced">
+            <summary>
+              <ChevronDown size={16} className="settings-advanced-chevron" />
+              显存与性能高级项
+              <span className="settings-advanced-summary-hint">CPU 卸载 · KV · Flash Attention · 实测</span>
+            </summary>
+            <div className="settings-advanced-body">
+              <ModelDownloadSettings settings={settings} onChange={onChange} part="advanced" />
+            </div>
+          </details>
+        </>
+      )
+      case 'sources': return <SourcesSettings onStateChange={() => { /* 来源组件自己维护状态 */ }} />
+      case 'inference-advanced': return <AdvancedInferenceSettings settings={settings} onChange={onChange} saveSettingsNow={saveSettingsNow} />
+      case 'downloads': return <DownloadBehaviorSettings settings={settings} onChange={onChange} />
+      case 'storage': return <StorageSettings onReset={resetSettingsNow} />
+      case 'startup': return <StartupSettings settings={settings} onChange={onChange} />
+      case 'diagnostics': return <DiagnosticSettings settings={settings} onChange={onChange} />
+      case 'update': return <VersionUpdateSettings settings={settings} onChange={onChange} onOpenReleaseNotes={() => { rememberPage('release-notes'); focusTarget('settings-release-notes-title') }} saveSettingsNow={saveSettingsNow} />
+      case 'release-notes': return (
+        <div id="settings-release-notes">
+          <h3 className="sr-only" id="settings-release-notes-title" tabIndex={-1}>版本公告</h3>
+          <UpdateSettings channel={settings.updateChannel} />
+        </div>
+      )
+      case 'about-guide': return (
+        <>
+          <div id="getting-started-title"><GuideChecklist signals={guideSignals} onNavigate={onGuideNavigate} /></div>
+          <div id="about-info"><AboutSettings /></div>
+        </>
+      )
+    }
+  }
+
 
   return (
-    <div className={`page settings-page${railCollapsed ? ' is-rail-collapsed' : ''}${query.trim() ? ' is-searching' : ''}`}>
-      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{sectionAnnouncement}</div>
-      <aside className="settings-rail" aria-label="设置导航">
-        <div className="settings-rail-head">
-          <div className="settings-rail-head-top">
-            <div className="settings-rail-brand">
-              <BrandMark size={24} />
-              <div className="settings-rail-brand-copy">
-                <span className="eyebrow">Preferences</span>
-                <span className="settings-rail-title">设置</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="settings-rail-toggle"
-              onClick={() => setRailCollapsed(value => !value)}
-              aria-label={railCollapsed ? '展开设置导航' : '折叠设置导航'}
-              aria-expanded={!railCollapsed}
-              aria-controls="settings-rail-nav"
-              title={railCollapsed ? '展开设置导航' : '折叠设置导航'}
-            >
-              {railCollapsed ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
-            </button>
-          </div>
-          <div className="settings-search-wrap">
-            <Search size={15} aria-hidden />
-            <input
-              ref={searchRef}
-              className="settings-search"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="搜索设置项"
-              aria-label="搜索设置"
-            />
-            {query && (
-              <button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => setQuery('')}>
-                <X size={14} />
-              </button>
-            )}
-            <span className="settings-search-shortcut"><Keyboard size={12} />Ctrl+,</span>
-          </div>
-        </div>
-
-        <nav id="settings-rail-nav" className="settings-rail-nav" aria-label="设置分类" data-guide="settings-index" ref={railNavRef}>
-          {moduleOrder.map(id => renderRailGroup(id))}
-        </nav>
-
-        <nav className="settings-rail-mini" aria-label="设置分类快捷">
+    <div className={`page settings-page${searching ? ' is-searching' : ''}`}>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+      <header className="settings-top">
+        <h1 className="settings-title">设置</h1>
+        <div
+          className={`settings-tabs${tabsPill.ready ? ' is-ready' : ''}${tabsPill.dragging ? ' is-dragging' : ''}`}
+          role="tablist"
+          aria-label="设置分类"
+          data-guide="settings-index"
+          ref={tabsPill.containerRef}
+          {...tabsPill.handlers}
+        >
+          <span className="settings-tab-pill" style={tabsPill.pillStyle} aria-hidden />
           {moduleOrder.map(id => {
-            const meta = moduleMeta[id]
-            const Icon = meta.icon
+            const item = moduleMeta[id]
+            const Icon = item.icon
+            const selected = activeModule === id
+            const drop = tabsPill.dropKey === id
             return (
-              <button
-                type="button"
-                key={id}
-                className={`settings-rail-mini-item${activeModule === id ? ' is-active' : ''}`}
-                onClick={() => selectSection(meta.sections[0])}
-                aria-label={`打开${meta.title}，第一项${sectionMeta[meta.sections[0]].title}`}
-                title={meta.title}
-              >
-                <Icon size={18} aria-hidden />
+              <button type="button" role="tab" key={id} id={`settings-tab-${id}`} data-pill-key={id} className={`settings-tab${selected ? ' is-active' : ''}${drop ? ' is-drop' : ''}`} aria-selected={selected} aria-controls={`settings-panel-${id}`} tabIndex={selected ? 0 : -1} ref={node => { tabRefs.current[id] = node }} onClick={() => tabsPill.consumeClick(() => selectModule(id))} onKeyDown={event => onTabKey(event, id)}>
+                <Icon size={16} aria-hidden /><span>{item.title}</span>
               </button>
             )
           })}
-        </nav>
+        </div>
+        <div className="settings-search-wrap">
+          <Search size={15} aria-hidden />
+          <input
+            ref={searchRef}
+            className="settings-search"
+            value={query}
+            onChange={event => {
+              if (!query && event.target.value) searchOrigin.current = activePage
+              setQuery(event.target.value)
+            }}
+            onFocus={() => { if (!query) searchOrigin.current = activePage }}
+            placeholder="搜索设置项"
+            aria-label="搜索设置"
+          />
+          {query && <button type="button" className="settings-search-clear" aria-label="清空搜索" onClick={() => setQuery('')}><X size={14} /></button>}
+          <span className="settings-search-shortcut"><Keyboard size={12} />Ctrl+,</span>
+        </div>
+        {saveStatus.phase !== 'idle' && (
+          <div className={`settings-save-status is-${saveStatus.phase}`} role={saveStatus.phase === 'error' ? 'alert' : 'status'}>
+            {saveStatus.phase === 'saving' && <><RefreshCw size={12} className="spin" /><span>保存中…</span></>}
+            {saveStatus.phase === 'saved' && <><Check size={12} /><span>已保存</span></>}
+            {saveStatus.phase === 'error' && <><AlertCircle size={13} /><span className="settings-save-error">{saveStatus.error || '保存失败'}</span><button type="button" className="btn ghost sm" onClick={onRetrySave}>重试</button></>}
+          </div>
+        )}
+      </header>
 
-        <footer className="settings-rail-footer">
-          <span className="settings-rail-version">栖坞 v{getRuntimeVersion() || APP_VERSION}</span>
-          <span className="settings-rail-note">偏好设置保存在本机</span>
-        </footer>
-      </aside>
-
-      <main className="settings-pane" ref={paneRef}>
-        {query.trim() ? renderSearchContent() : renderSectionContent()}
+      <main className="settings-flow" ref={paneRef}>
+        {searching ? (
+          <div className="settings-shell">
+            <section className="settings-search-panel" aria-labelledby="settings-search-title">
+              <header className="settings-detail-head">
+                <div className="settings-detail-head-main">
+                  <div className="settings-detail-title-row"><span className="settings-section-icon"><Search size={18} /></span><h2 className="settings-detail-title" id="settings-search-title" tabIndex={-1}>搜索设置</h2></div>
+                  <p className="settings-detail-desc">共 {matches.length} 个匹配项；点击结果直接定位到具体设置。</p>
+                </div>
+              </header>
+              <div className="settings-search-results">
+                {matches.length > 0 ? matches.map(item => (
+                  <button type="button" key={`${item.page}-${item.title}-${item.targetId}`} className="settings-search-hit" onClick={() => openSearchResult(item)}>
+                    <span className="settings-search-hit-group">{moduleMeta[moduleOfPage(item.page)].title} / {pageMeta[item.page].title}</span>
+                    <span className="settings-search-hit-title">{item.title}</span>
+                    <ChevronRight size={15} aria-hidden />
+                  </button>
+                )) : <div className="settings-search-empty">没有匹配的设置项。试试“主题”“KV”“下载”或“自启”。</div>}
+              </div>
+            </section>
+          </div>
+        ) : (
+          <div className="settings-shell">
+            <nav
+              className={`settings-page-nav${pagesPill.ready ? ' is-ready' : ''}${pagesPill.dragging ? ' is-dragging' : ''}`}
+              aria-label={`${moduleMeta[activeModule].title}页面`}
+              ref={pagesPill.containerRef}
+              {...pagesPill.handlers}
+            >
+              <span className="settings-page-pill" style={pagesPill.pillStyle} aria-hidden />
+              {moduleMeta[activeModule].pages.map(page => {
+                const Icon = pageMeta[page].icon
+                const count = page === 'about-guide' || page === 'update' ? pageBadge(page) : ''
+                const drop = pagesPill.dropKey === page
+                return (
+                  <button type="button" key={page} data-pill-key={page} className={`settings-page-link${page === activePage ? ' is-active' : ''}${drop ? ' is-drop' : ''}`} aria-current={page === activePage ? 'page' : undefined} onClick={() => pagesPill.consumeClick(() => openPage(page))}>
+                    <Icon size={15} aria-hidden /><span>{pageMeta[page].title}</span>{count && <span className="settings-page-link-count">{count}</span>}
+                  </button>
+                )
+              })}
+            </nav>
+            <section className="settings-detail" id={`settings-panel-${activeModule}`} role="tabpanel" aria-labelledby={`settings-tab-${activeModule}`}>
+              <header className="settings-detail-head">
+                <div className="settings-detail-head-main">
+                  <div className="settings-detail-title-row">
+                    <span className="settings-section-icon" aria-hidden><meta.icon size={18} /></span>
+                    <h2 className="settings-detail-title" id="settings-page-title" tabIndex={-1}>{meta.title}</h2>
+                    {pageBadge(activePage) && <span className="settings-section-badge">{pageBadge(activePage)}</span>}
+                  </div>
+                  <p className="settings-detail-desc">{meta.description}</p>
+                </div>
+              </header>
+              <div className="settings-detail-body" key={activePage}>{renderPage(activePage)}</div>
+            </section>
+          </div>
+        )}
       </main>
     </div>
   )

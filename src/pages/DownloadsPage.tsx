@@ -36,6 +36,14 @@ function stateChip(job: DownloadJob) {
   if (job.state === 3) return 'warn'
   return 'danger'
 }
+/** 这次下载实际走的是哪个源；合并模式下同一档位有多个来源，只有下载完才知道用的是哪个。 */
+function sourceLabel(kind: number | null | undefined) {
+  if (kind === 0) return '魔搭'
+  if (kind === 1) return 'Hugging Face'
+  if (kind === 2) return '魔搭国际'
+  if (kind === 3) return 'OpenCSG'
+  return ''
+}
 const active = (job: DownloadJob) => job.state === 0 || job.state === 4
 
 export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: DownloadJob[]; refresh: () => void; toast: (message: string) => void; onOpenLibrary?: (origin?: HTMLElement) => void }) {
@@ -59,9 +67,8 @@ export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: D
     <div className="page">
       <div className="page-head">
         <div className="page-head-copy">
-          <div className="eyebrow">Downloads</div>
+          <div className="eyebrow" lang="en">Downloads</div>
           <h1 className="page-title">下载中心</h1>
-          <p className="page-sub">1–3 路并发 · 排队与取消 · 重启恢复未完成任务 · 断点续传；写入磁盘前校验 SHA256、文件体积与 GGUF 结构，源站未提供 SHA256 时不标记为完成。</p>
         </div>
         <div className="head-actions">
           <button className="btn ghost" onClick={refresh}><DownloadCloud />刷新</button>
@@ -91,7 +98,7 @@ export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: D
               </div>
               <div className="progress-wrap">
                 <div className="progress-head">
-                  <span>{job.state === 0 ? `${Math.round(pct * 100)}%` : stateLabel(job)}</span>
+                  <span>{job.state === 4 ? stateLabel(job) : `${Math.round(pct * 100)}%`}</span>
                   <span>{job.state === 0 ? rate(job.bytesPerSecond) : bytes(job.totalBytes || job.bytes)}</span>
                 </div>
                 <div className={`progress ${job.state === 1 ? 'completed' : job.state === 2 || job.state === 3 ? 'failed' : ''}`}>
@@ -111,19 +118,15 @@ export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: D
                 )}
               </div>
               <div className="download-action">
+                {job.usedSource != null && sourceLabel(job.usedSource) && (
+                  <span className="chip" data-tip="这次下载实际使用的来源">来自 {sourceLabel(job.usedSource)}</span>
+                )}
                 {active(job) ? <button className="btn ghost sm" onClick={() => void cancel(job)}><CircleStop />取消</button> :
                   <span className={`chip ${stateChip(job)}`}>{job.state === 1 ? <CheckCircle2 /> : <Clock3 />}{stateLabel(job)}</span>}
               </div>
             </article>
           )
         })}
-        {jobs.length === 0 && (
-          <div className="download-guide">
-            <div><span>01</span><h4>选择适配模型</h4><p>推荐页按本机内存与显存筛选，并标明体积、量化档位与许可证。</p></div>
-            <div><span>02</span><h4>后台断点续传</h4><p>切换页面或最小化窗口不会中断；失败自动换源，已下载分片保留在 .part 文件中。</p></div>
-            <div><span>03</span><h4>写入前校验</h4><p>SHA256、文件体积与 GGUF 结构全部通过后才写入模型目录；源站未提供哈希值时拒绝完成，损坏或截断文件不会进入模型目录。</p></div>
-          </div>
-        )}
       </div>
 
       <div className="side-stack">
@@ -134,23 +137,15 @@ export function DownloadsPage({ jobs, refresh, toast, onOpenLibrary }: { jobs: D
             <div className="metric"><div className="metric-label">排队中</div><div className="metric-value">{queued.length}</div></div>
             <div className="metric"><div className="metric-label">已完成</div><div className="metric-value">{done.length}</div></div>
             <div className="metric"><div className="metric-label">失败 / 取消</div><div className="metric-value">{failed.length}</div></div>
-            <div className="metric"><div className="metric-label">已占用</div><div className="metric-value" style={{ fontSize: 'calc(14px * var(--ui-font-scale, 1))' }}>{bytes(used)}</div></div>
+            <div className="metric"><div className="metric-label">已占用</div><div className="metric-value metric-value-sm">{bytes(used)}</div></div>
           </div>
         </div>
         <div className="side-card">
           <div className="side-title">本地模型</div>
-          {directory && <div className="note" title={directory.current}>落盘目录：<code>{directory.custom ? directory.current : "默认目录"}</code></div>}
-          {done.length === 0 ? <div className="note">暂无已完成模型。下载完成后将在此处显示。</div> : done.slice(0, 8).map(job => (
+          {directory && <div className="note" data-tip={directory.current}>落盘目录：<code>{directory.custom ? directory.current : "默认目录"}</code></div>}
+          {done.length === 0 ? <div className="note">暂无已完成模型。</div> : done.slice(0, 8).map(job => (
             <div className="mini-model" key={job.id}><i className="mini-dot" /><span className="mini-name">{job.modelName}</span><span className="mini-size">{bytes(job.bytes)}</span></div>
           ))}
-        </div>
-        <div className="side-card">
-          <div className="side-title">下载安全</div>
-          <div className="note">仅接受 HTTPS；源站 SHA256、文件体积与 GGUF 结构全部通过后才写入模型目录。模型权重不做杀毒扫描；哈希一致仅表示文件与源站声明一致，不代表源站本身可信。</div>
-        </div>
-        <div className="side-card">
-          <div className="side-title">换源顺序</div>
-          <div className="note">魔搭 → 魔搭国际 →（设置中启用时）OpenCSG → hf-mirror → Hugging Face 官方。某个来源报错或校验失败时自动切换下一个；分片带有来源标识，换源不会将不同来源的字节拼接。</div>
         </div>
       </div>
       </div>

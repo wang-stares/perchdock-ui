@@ -3,6 +3,7 @@ import { Check, Download, Loader2, Search, Trash2, Upload, X } from 'lucide-reac
 import { api } from '../api'
 import type { AppSettings, FontDownloadProgress, FontLibraryItem, FontLibraryState } from '../types'
 import { formatBytes } from './UpdatePanel'
+import { ConfirmDialog } from './SettingsControls'
 
 type FontTab = 'all' | 'installed' | 'custom'
 
@@ -115,6 +116,7 @@ export function FontLibrary({ value, onChange }: {
   const [message, setMessage] = useState('')
   const [progress, setProgress] = useState<FontDownloadProgress | null>(null)
   const [failed, setFailed] = useState<FontLibraryItem | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<FontLibraryItem | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -202,7 +204,7 @@ export function FontLibrary({ value, onChange }: {
   }
 
   async function removeFont(item: FontLibraryItem) {
-    if (!window.confirm(`删除「${item.name}」的本地字体文件？删除后如果正在使用，会回到系统字体。`)) return
+    setPendingDelete(null)
     setBusy(`delete:${item.id}`)
     setError('')
     setMessage('')
@@ -249,7 +251,7 @@ export function FontLibrary({ value, onChange }: {
   const percent = progress && progress.total > 0 ? Math.min(100, Math.round(progress.received / progress.total * 100)) : 0
 
   return (
-    <div className="font-library">
+    <div className="font-library" id="font-library-title">
       <style>{previewCss}</style>
       <section className="settings-card settings-detail-card font-library-card">
         <div className="settings-detail-lead">
@@ -334,7 +336,7 @@ export function FontLibrary({ value, onChange }: {
         {state && filtered.length > 0 && (
           <div className="font-grid">
             {filtered.map(item => (
-              <FontCard key={item.id} item={item} selected={value === (item.source === 'catalog' ? `catalog:${item.id}` : `custom:${item.id}`)} busy={busy} onUse={useFont} onDelete={removeFont} />
+              <FontCard key={item.id} item={item} selected={value === (item.source === 'catalog' ? `catalog:${item.id}` : `custom:${item.id}`)} busy={busy} onUse={useFont} onDelete={setPendingDelete} />
             ))}
           </div>
         )}
@@ -344,6 +346,15 @@ export function FontLibrary({ value, onChange }: {
           <button type="button" className="btn ghost sm" onClick={load}>刷新状态</button>
         </div>
       </section>
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="删除本地字体？"
+        detail={pendingDelete ? `将删除「${pendingDelete.name}」的本地字体文件。${value === (pendingDelete.source === 'catalog' ? `catalog:${pendingDelete.id}` : `custom:${pendingDelete.id}`) ? '如果正在使用，会回到系统字体。' : ''}此操作不能撤销。` : ''}
+        confirmLabel="删除字体"
+        busy={!!pendingDelete && busy === `delete:${pendingDelete.id}`}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => { if (pendingDelete) void removeFont(pendingDelete) }}
+      />
     </div>
   )
 }

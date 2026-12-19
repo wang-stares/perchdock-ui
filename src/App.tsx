@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { initApi, api, takeInstallResult } from './api'
 import { TitleBar } from './components/TitleBar'
-import { Rail } from './components/Rail'
+import { CapsuleNav } from './components/CapsuleNav'
 import { SplashScreen } from './components/SplashScreen'
 import type { LaunchPhase } from './components/SplashScreen'
-import { Guide } from './components/Guide'
 import { UpdateBanner } from './components/UpdatePanel'
-import { loadGuidePrefs, saveGuidePrefs } from './onboarding'
 import { LIFT, useSurfaces } from './motion/surface'
 import { motionOn, setMotionEnabled, transitionMode } from './motion/toggle'
 import { PageStage, usePageSwap } from './motion/page'
@@ -16,20 +14,87 @@ import { ModelsPage } from './pages/ModelsPage'
 import { ChatPage } from './pages/ChatPage'
 import { DownloadsPage } from './pages/DownloadsPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { pageKeys, type AgentProfileId, type AppSettings, type ChatModels, type DownloadJob, type HardwareProfile, type PageKey, type UpdateCheck } from './types'
+import { pageKeys, type AgentProfileId, type AppSettings, type ChatModels, type DownloadJob, type HardwareProfile, type PageKey, type SettingsSaveStatus, type UpdateCheck } from './types'
 import { tintSolids } from './theme/tint'
-import { onAccent } from './theme/accent'
+import { onAccent, accentInk } from './theme/accent'
+import { startGlass, stopGlass } from './glass'
+import { TipLayer } from './components/TipLayer'
 
-const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', tint: 'neutral', tintSeed: '#6f8fb3', tintStrength: 42, material: 'acrylic', materialDepth: 'standard', cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#3482ff', accentDark: '#277af7', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
+const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', skin: 'ink', tint: 'ink', tintSeed: '#8a7fb0', tintStrength: 40, material: 'acrylic', materialDepth: 50, cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#2e6bff', accentDark: '#4d86ff', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', modelWeightMode: 'auto', modelPreference: 'balanced', modelPreferredQuant: 'Q4_K_M', modelFitContext: 8192, modelAllowCpuOffload: true, modelKvCacheType: 'f16', modelFlashAttention: true, modelUseMeasuredPerformance: true, modelMinDecodeTokensPerSecond: 0, modelCatalogGrouping: 'merged', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
+
+// 自动检查：启动后先查一次，之后每 6 小时一次；窗口重新获得焦点时最多每 30 分钟补查一次。
+// 定时检查走 force=true 绕开 24 小时落盘缓存，但仍带 ETag，仓库没变时 GitHub 回 304 不耗配额。
+const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+const AUTO_CHECK_FOCUS_MS = 30 * 60 * 1000
+
+function normalizeDepth(value: unknown): number {
+  if (typeof value === 'string') {
+    const legacy: Record<string, number> = { clear: 20, standard: 50, thick: 80 }
+    const mapped = legacy[value.trim().toLowerCase()]
+    if (mapped !== undefined) return mapped
+  }
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(numeric) ? Math.max(0, Math.min(100, Math.round(numeric))) : 50
+}
+
+/**
+ * 旧色板名迁到新语言：老用户设置里存的是 neutral / sand / mist / celadon / plum，
+ * 新语言换成 ink / paper / jade / dusk / ember。不迁的话旧值会被判成非法、整份回落到出厂默认，
+ * 用户会发现自己调过的外观一夜回到解放前。
+ */
+const legacyTint: Record<string, AppSettings['tint']> = {
+  neutral: 'ink', sand: 'paper', mist: 'jade', celadon: 'jade', plum: 'dusk',
+}
+
+function migrateAppearance(saved: Partial<AppSettings> | null): Partial<AppSettings> {
+  if (!saved) return {}
+  const next = { ...saved }
+  if (typeof saved.tint === 'string' && legacyTint[saved.tint]) next.tint = legacyTint[saved.tint]
+  return next
+}
 
 function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem('perchdock.ui')
     if (!raw) return defaultSettings
-    const saved = JSON.parse(raw) as Partial<AppSettings> | null
+    const saved = migrateAppearance(JSON.parse(raw) as Partial<AppSettings> | null)
     // 旧版本在这里存过 motion: 'oneshot' | 'ios'，统一归一成布尔
-    return { ...defaultSettings, ...saved, motion: motionOn(saved?.motion), pageTransition: transitionMode(saved?.pageTransition) } as AppSettings
+    return {
+      ...defaultSettings,
+      ...saved,
+      materialDepth: normalizeDepth(saved?.materialDepth),
+      motion: motionOn(saved?.motion),
+      pageTransition: transitionMode(saved?.pageTransition),
+    } as AppSettings
   } catch { return defaultSettings }
+}
+
+const SETTINGS_SAVE_DEBOUNCE_MS = 450
+
+function cacheSettings(next: AppSettings): void {
+  try { localStorage.setItem('perchdock.ui', JSON.stringify(next)) } catch { /* 隐私模式忽略 */ }
+}
+
+/** 服务端回包先兼容旧字段；preserveCurrent 仅用于普通 PUT，reset 不继承重置前的整份旧值。 */
+function normalizeServerSettings(next: AppSettings, preserveCurrent?: AppSettings): AppSettings {
+  return {
+    ...defaultSettings,
+    ...preserveCurrent,
+    ...migrateAppearance(next),
+    materialDepth: normalizeDepth(next.materialDepth),
+    motion: motionOn(next.motion),
+    pageTransition: transitionMode(next.pageTransition),
+  } as AppSettings
+}
+
+function settingsError(error: unknown, fallback: string): Error {
+  const detail = error instanceof Error ? error.message.trim() : ''
+  return new Error(detail ? `${fallback}：${detail}` : fallback)
+}
+
+interface SettingsSaveWaiter {
+  resolve: (settings: AppSettings) => void
+  reject: (error: Error) => void
 }
 
 /** 点击原点：优先用真正被点的元素；定时器/引导没有元素时退回目标页的导航按钮。 */
@@ -89,14 +154,6 @@ function effectiveTheme(theme: AppSettings['theme'], lightAt: string, darkAt: st
 }
 
 export function App() {
-  // 左侧工作台折叠：只有展开/折叠两档，**不做拖拽调宽**（用户明确要求）。
-  const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
-    try { return localStorage.getItem('perchdock.railCollapsed') === '1' } catch { return false }
-  })
-  useEffect(() => {
-    try { localStorage.setItem('perchdock.railCollapsed', railCollapsed ? '1' : '0') } catch { /* 存不进去就算了 */ }
-  }, [railCollapsed])
-
   // 首屏落点：?page= 调试链接优先，其次按本地的启动页设置预判；内核的设置回来后可能再落一次（走 jump，不演）。
   const [bootPage] = useState<PageKey>(() => {
     const value = new URLSearchParams(window.location.search).get('page')
@@ -107,12 +164,123 @@ export function App() {
   const { page, seq, dir, instant, origin, go, jump, target } = usePageSwap(bootPage)
   const [settings, setSettings] = useState<AppSettings>(loadSettings)
   const [pageAnnouncement, setPageAnnouncement] = useState('')
+  const [saveStatus, setSaveStatus] = useState<SettingsSaveStatus>({ phase: 'idle' })
+  const settingsRef = useRef(settings)
+  const settingsRevision = useRef(0)
+  const savedRevision = useRef(0)
+  const saveTimer = useRef<number | null>(null)
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const saveTasks = useRef(new Map<number, Promise<AppSettings>>())
+  const lastFailedOperation = useRef<'put' | 'reset'>('put')
+
+  const applySettingsSnapshot = useCallback((next: AppSettings) => {
+    const normalized = normalizeServerSettings(next)
+    settingsRef.current = normalized
+    setSettings(normalized)
+    cacheSettings(normalized)
+    return normalized
+  }, [])
+
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    // 重置失败后如果用户已经改了值，重试应保存最新偏好，而不是再次重置。
+    lastFailedOperation.current = 'put'
+    const next = { ...settingsRef.current, ...patch }
+    settingsRevision.current += 1
+    settingsRef.current = next
+    setSettings(next)
+    cacheSettings(next)
+  }, [])
+
+  const enqueueSettingsSave = useCallback((force = false): Promise<AppSettings> => {
+    const revision = settingsRevision.current
+    if (!force && savedRevision.current >= revision) return Promise.resolve(settingsRef.current)
+    const existing = saveTasks.current.get(revision)
+    if (existing) return existing
+
+    const snapshot = settingsRef.current
+    const task = saveQueue.current.catch(() => undefined).then(async () => {
+      if (revision === settingsRevision.current) setSaveStatus({ phase: 'saving' })
+      try {
+        const saved = await api.saveSettings(snapshot)
+        // 缺字段的旧内核响应不能把新前端字段抹掉；服务端返回的已支持字段仍以归一化结果为准。
+        const normalized = normalizeServerSettings(saved, settingsRef.current)
+        savedRevision.current = Math.max(savedRevision.current, revision)
+        if (revision === settingsRevision.current) {
+          settingsRef.current = normalized
+          setSettings(normalized)
+          cacheSettings(normalized)
+          setSaveStatus({ phase: 'saved' })
+        }
+        return normalized
+      } catch (error) {
+        const failure = settingsError(error, '设置保存失败')
+        if (revision === settingsRevision.current) {
+          lastFailedOperation.current = 'put'
+          setSaveStatus({ phase: 'error', error: failure.message })
+        }
+        throw failure
+      } finally {
+        saveTasks.current.delete(revision)
+      }
+    })
+    saveTasks.current.set(revision, task)
+    saveQueue.current = task.catch(() => undefined)
+    return task
+  }, [])
+
+  const flushSettings = useCallback(async () => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+    // 等待期间用户可能又改了值：关键动作必须等调用时的最新修订也完成，
+    // 不能让较早的那次 PUT 成功后就提前重启模型或切换更新通道。
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const revision = settingsRevision.current
+      if (savedRevision.current >= revision) return settingsRef.current
+      await enqueueSettingsSave()
+      if (savedRevision.current >= settingsRevision.current) return settingsRef.current
+      // 本轮请求之后又有修订：循环为最新快照排队，直到关键动作前的值全部落盘。
+    }
+    throw new Error('设置仍在保存，请稍后重试')
+  }, [enqueueSettingsSave])
+
+  const resetSettingsNow = useCallback(async () => {
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = null
+    }
+    const revision = settingsRevision.current + 1
+    settingsRevision.current = revision
+    setSaveStatus({ phase: 'saving' })
+    const task = saveQueue.current.catch(() => undefined).then(async () => {
+      try {
+        const saved = await api.resetSettings()
+        const normalized = normalizeServerSettings(saved)
+        savedRevision.current = revision
+        if (revision === settingsRevision.current) applySettingsSnapshot(normalized)
+        setSaveStatus({ phase: 'saved' })
+        return normalized
+      } catch (error) {
+        const failure = settingsError(error, '恢复默认设置失败')
+        lastFailedOperation.current = 'reset'
+        if (revision === settingsRevision.current) setSaveStatus({ phase: 'error', error: failure.message })
+        throw failure
+      }
+    })
+    saveQueue.current = task.catch(() => undefined)
+    return task
+  }, [applySettingsSnapshot])
+
+  const retrySettingsSave = useCallback(() => {
+    const operation = lastFailedOperation.current
+    const task = operation === 'reset' ? resetSettingsNow() : enqueueSettingsSave(true)
+    void task.catch(() => { /* 错误已经显示在设置页 */ })
+  }, [enqueueSettingsSave, resetSettingsNow])
+
   // 主题结算：system 跟系统偏好，scheduled 按本地时间；界面与原生标题栏都读这一个值。
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
     effectiveTheme(settings.theme, settings.themeLightAt, settings.themeDarkAt))
-  // 内核回来的设置一律归一后再进状态：旧版 sidecar 可能还回 motion: 'oneshot' 这种字符串。
-  const adoptSettings = useCallback((next: AppSettings) =>
-    setSettings(prev => ({ ...defaultSettings, ...prev, ...next, motion: motionOn(next.motion), pageTransition: transitionMode(next.pageTransition) })), [])
   // 当前 agent 形态放在 App：左上角切它，会话页与对话都跟着换（3.x 把它藏在会话页的输入框旁）。
   const [agent, setAgentState] = useState<AgentProfileId>(() => {
     if (settings.defaultAgentMode === 'office' || settings.defaultAgentMode === 'code') {
@@ -129,10 +297,17 @@ export function App() {
   const [bootAttempt, setBootAttempt] = useState(0)
   const [launchPhase, setLaunchPhase] = useState<LaunchPhase>('connect')
   const [splashDone, setSplashDone] = useState(false)
-  // 上手清单：不再是一次性全屏引导，而是一张随时可收起的任务卡；四项完成状态由真实使用推导。
-  const [guideOpen, setGuideOpen] = useState(false)
-  // 侧栏 / 设置入口每点一次就递增：让已经收成圆钮的清单重新展开，而不是只亮一下。
-  const [guideExpand, setGuideExpand] = useState(0)
+  // 导航展开态：只有收起 / 展开两档，记住用户上次的选择。
+  const [navExpanded, setNavExpanded] = useState<boolean>(() => {
+    try { return localStorage.getItem('perchdock.navExpanded') === '1' } catch { return false }
+  })
+  const toggleNav = useCallback(() => {
+    setNavExpanded(value => {
+      const next = !value
+      try { localStorage.setItem('perchdock.navExpanded', next ? '1' : '0') } catch { /* 隐私模式忽略 */ }
+      return next
+    })
+  }, [])
   const [chatModels, setChatModels] = useState<ChatModels | null>(null)
   const [guideChatStarted, setGuideChatStarted] = useState(false)
   const [guideWorkspaceSeen, setGuideWorkspaceSeen] = useState<boolean>(() => {
@@ -146,6 +321,30 @@ export function App() {
   const startupPageApplied = useRef(false)
   const agentDefaultApplied = useRef(false)
   const agentUserSelected = useRef(false)
+
+  /** 自动检查的展示口径：只在真有可安装更新时亮横幅；忽略/延后的版本不反复弹。 */
+  const acceptUpdateCheck = useCallback((check: UpdateCheck) => {
+    if (check.error) return
+    if (!check.available || !check.latestVersion) {
+      setUpdateCheck(null)
+      return
+    }
+    let skipped = ''
+    try { skipped = localStorage.getItem('perchdock.update.skipped') ?? '' } catch { /* 隐私模式忽略 */ }
+    if (skipped === check.latestVersion && !check.forced) {
+      setUpdateCheck(null)
+      return
+    }
+    // 主动延后提醒：到点之前不再弹同一条横幅。
+    try {
+      const snooze = JSON.parse(localStorage.getItem('perchdock.update.snooze') ?? '{}')
+      if (!check.forced && snooze.version === check.latestVersion && Number(snooze.until) > Date.now()) {
+        setUpdateCheck(null)
+        return
+      }
+    } catch { /* 隐私模式忽略 */ }
+    setUpdateCheck(check)
+  }, [])
 
   useEffect(() => {
     if (!ready || startupPageApplied.current) return
@@ -226,7 +425,12 @@ export function App() {
           api.settings().catch(() => null),
         ])
         if (!alive) return
-        if (saved) setSettings(prev => ({ ...prev, ...saved, motion: motionOn(saved.motion), pageTransition: transitionMode(saved.pageTransition) }))
+        if (saved) {
+          const normalized = normalizeServerSettings(saved, settingsRef.current)
+          settingsRef.current = normalized
+          setSettings(normalized)
+          cacheSettings(normalized)
+        }
         setHardware(hw)
         jobsSignature.current = JSON.stringify(list)
         setJobs(list)
@@ -257,7 +461,7 @@ export function App() {
       .then(models => { if (alive) setChatModels(models) })
       .catch(() => { /* 内核可能还在启动，下一次轮询会补上 */ })
     return () => { alive = false }
-  }, [ready, completedDownloads, page, guideOpen])
+  }, [ready, completedDownloads, page])
 
   // 回访用户：会话里已经有消息，「发第一条消息」这项就不必从零算。
   useEffect(() => {
@@ -328,46 +532,74 @@ export function App() {
     setPageAnnouncement(`已打开${pageLabels[page]}`)
   }, [page, settings.announceChanges])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     root.dataset.theme = resolvedTheme
+    // 皮肤与材质、色板、明暗正交：它只换「界面长什么样」，不改任何一档的取值。
+    root.dataset.skin = settings.skin
+    const solids = tintSolids(resolvedTheme, settings.tint, settings.tintSeed, settings.tintStrength)
     // 深浅分套打开时，深色主题换用另一套强调色；关闭时两套都用 settings.accent。
     const accent = resolvedTheme === 'dark' && settings.accentSplit ? settings.accentDark : settings.accent
     root.style.setProperty('--accent', accent)
+    // 强调色当文字 / 图标用时要单独压一档：强调色本身落在中明度带，对卡片底到不了 4.5:1。
+    root.style.setProperty('--accent-text', accentInk(accent, resolvedTheme))
     // 浅色主题往深压、深色主题往白提，hover 才有方向感；soft/softer 用透明度跟随主题。
+    // 浅色这一侧压的是中性黑：旧实现固定混入 #0b2a55，琥珀、松绿这类暖/绿色强调色的
+    // hover 会往蓝里偏，压完像换了个颜色。
     const hover = resolvedTheme === 'light'
-      ? `color-mix(in srgb, ${accent} 86%, #0b2a55)`
+      ? `color-mix(in srgb, ${accent} 86%, #000000)`
       : `color-mix(in srgb, ${accent} 88%, #ffffff)`
     root.style.setProperty('--accent-hover', hover)
     const highContrast = settings.contrast === 'high'
     const softAlpha = resolvedTheme === 'light' ? (highContrast ? 18 : 12) : (highContrast ? 30 : 20)
     const softerAlpha = resolvedTheme === 'light' ? (highContrast ? 10 : 6) : (highContrast ? 16 : 10)
+    // 选中底是实底，不是半透明：画布打到 54% 之后，12% 的强调色压在薄画布上等于没有底，
+    // 强调色文字与图标直接掉到 1.1:1。实底既保可读，也让「选中」在任何材质下都看得见。
     root.style.setProperty('--accent-soft',
-      `color-mix(in srgb, ${accent} ${softAlpha}%, transparent)`)
+      `color-mix(in srgb, ${accent} ${softAlpha}%, ${solids.surface})`)
     root.style.setProperty('--accent-softer',
       `color-mix(in srgb, ${accent} ${softerAlpha}%, transparent)`)
     root.style.setProperty('--on-accent', onAccent(accent))
     root.dataset.material = settings.material
-    root.dataset.depth = settings.materialDepth
+    // 通透度是无级 0–100：50 为默认，向 0 收紧遮罩、向 100 压实底色。
+    // 摆幅按「这一层扛着多少文字」分配：画布压着整页标题与说明（±4%），胶囊导航只有图标（±10%），
+    // 卡片装着正文与元信息（±3%）、抬起层（±2%）。卡片摆幅从 ±12% 收到 ±3%：
+    // 96% 的卡片再薄 12% 就剩 84%，元信息在薄画布上会掉到 3.7:1。
+    // 纯色材质的底本来就不透明，偏移必须归零：theme.css 的合成表达式会把它加进 alpha，
+    // 不归零等于让「纯色」跟着通透度滑块变透。
+    const depth = settings.material === 'solid' ? 50 : Math.max(0, Math.min(100, settings.materialDepth))
+    root.dataset.materialDepth = String(depth)
+    const depthShift = (depth - 50) / 50
+    root.style.setProperty('--depth-canvas', `${depthShift * 4}%`)
+    root.style.setProperty('--depth-rail', `${depthShift * 10}%`)
+    root.style.setProperty('--depth-surface', `${depthShift * 3}%`)
+    root.style.setProperty('--depth-raised', `${depthShift * 2}%`)
+    root.style.setProperty('--depth-soft', `${depthShift * 0.06}`)
     root.dataset.radius = settings.cornerRadius
     root.dataset.density = settings.density
     root.dataset.font = settings.uiFontSize
     root.dataset.contrast = settings.contrast
     root.dataset.codeTheme = settings.codeTheme
-    root.dataset.tint = settings.tint
     root.dataset.focus = settings.focusBoost ? 'strong' : 'standard'
     root.dataset.targets = settings.largeTargets ? 'large' : 'standard'
     root.dataset.text = settings.relaxedText ? 'relaxed' : 'standard'
-    const solids = tintSolids(resolvedTheme, settings.tint, settings.tintSeed, settings.tintStrength)
     root.style.setProperty('--canvas-solid', solids.canvas)
     root.style.setProperty('--rail-solid', solids.rail)
     root.style.setProperty('--surface-solid', solids.surface)
   }, [
-    settings.accent, settings.accentDark, settings.accentSplit, settings.contrast, settings.material, settings.materialDepth,
+    settings.skin, settings.accent, settings.accentDark, settings.accentSplit, settings.contrast, settings.material, settings.materialDepth,
     settings.cornerRadius, settings.density, settings.uiFontSize,
     settings.tint, settings.tintSeed, settings.tintStrength, settings.codeTheme, resolvedTheme,
     settings.focusBoost, settings.largeTargets, settings.relaxedText,
   ])
+
+  // 玻璃皮肤：着色器玻璃层按壁纸实时算折射与边光；墨色皮肤下整层停掉。
+  // WebGL2 不可用或读不到壁纸时它自己保持 `data-glass="css"`，界面退回纯 CSS 玻璃。
+  useEffect(() => {
+    if (settings.skin !== 'glass') { stopGlass(); return }
+    startGlass()
+    return () => stopGlass()
+  }, [settings.skin])
 
   // 窗口材质只在材质、主题、通透度或色板真正变化时通知原生层，并且延后 260ms：
   // 色板拖动是高频操作，逐帧 invoke 会把整个窗口材质重设一遍，取色后明显卡一两秒。
@@ -376,12 +608,12 @@ export function App() {
     const timer = window.setTimeout(() => {
       void import('@tauri-apps/api/core')
         .then(({ invoke }) => invoke('set_material', {
-          material: settings.material, theme: resolvedTheme, depth: settings.materialDepth, tint,
+          material: settings.material, theme: resolvedTheme, depth: settings.materialDepth, tint, skin: settings.skin,
         }))
         .catch(() => { /* browser preview */ })
     }, 260)
     return () => window.clearTimeout(timer)
-  }, [settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme])
+  }, [settings.skin, settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme])
 
   // 对话阅读区字体：界面保持系统字体，只有 chat-layout 用 --chat-font。
   // 目录字体和上传字体都先取成本地 Blob，再用 FontFace 注册，避免 token 进入 CSS。
@@ -429,33 +661,63 @@ export function App() {
 
   useEffect(() => {
     if (!ready) return
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem('perchdock.ui', JSON.stringify(settings)) } catch { /* ignore */ }
-      void api.saveSettings(settings).catch(() => { /* offline is fine */ })
-    }, 500)
-    return () => window.clearTimeout(timer)
-  }, [settings, ready])
+    if (savedRevision.current >= settingsRevision.current) return
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null
+      void enqueueSettingsSave().catch(() => { /* 错误显示在设置页，并保留最新值供重试 */ })
+    }, SETTINGS_SAVE_DEBOUNCE_MS)
+    return () => {
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    }
+  }, [settings, ready, enqueueSettingsSave])
 
-  // 启动检查：等首屏稳定后再请求公开仓库，失败静默，不打断进入应用的流程。
+  // 自动检查：启动后先查一次，之后每 6 小时一次；窗口重新获得焦点时补查，但 30 分钟内不重复。
+  // 定时那一路用 force=true 绕开 24 小时落盘缓存；服务端仍带 ETag，仓库没变时回 304，不额外耗匿名配额。
   useEffect(() => {
     if (!ready || !settings.autoCheckUpdate) return
     let alive = true
-    const timer = window.setTimeout(() => {
-      void api.checkUpdate().then(check => {
-        if (!alive || !check.available || !check.latestVersion) return
-        let skipped = ''
-        try { skipped = localStorage.getItem('perchdock.update.skipped') ?? '' } catch { /* 隐私模式忽略 */ }
-        if (skipped === check.latestVersion && !check.forced) return
-        // 主动延后提醒：到点之前不再弹同一条横幅。
-        try {
-          const snooze = JSON.parse(localStorage.getItem('perchdock.update.snooze') ?? '{}')
-          if (!check.forced && snooze.version === check.latestVersion && Number(snooze.until) > Date.now()) return
-        } catch { /* 隐私模式忽略 */ }
-        setUpdateCheck(check)
-      }).catch(() => { /* 离线或接口限流时不提示 */ })
-    }, 1600)
-    return () => { alive = false; window.clearTimeout(timer) }
-  }, [ready, settings.autoCheckUpdate])
+    let last = 0
+    let periodic = 0
+
+    const run = async (force: boolean, minGap = 0) => {
+      if (!alive || document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (minGap > 0 && now - last < minGap) return
+      last = now
+      try {
+        const check = await api.checkUpdate(force)
+        if (alive) acceptUpdateCheck(check)
+      } catch { /* 离线或接口限流时不打断使用 */ }
+    }
+
+    const first = window.setTimeout(() => { void run(false) }, 1600)
+    const schedule = () => {
+      periodic = window.setTimeout(() => {
+        void run(true).finally(() => { if (alive) schedule() })
+      }, AUTO_CHECK_INTERVAL_MS)
+    }
+    schedule()
+
+    const onFocus = () => {
+      // 焦点补查最多每 30 分钟一次；force 绕开 24 小时落盘缓存，但 ETag 没变时仍是 304。
+      if (document.visibilityState !== 'hidden') void run(true, AUTO_CHECK_FOCUS_MS)
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      alive = false
+      window.clearTimeout(first)
+      window.clearTimeout(periodic)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [ready, settings.autoCheckUpdate, settings.updateChannel, acceptUpdateCheck])
+
+  // 切通道后旧横幅属于另一条通道，必须先撤掉；设置页会立刻按新通道重查。
+  useEffect(() => {
+    setUpdateCheck(null)
+  }, [settings.updateChannel])
 
   // 上次升级是否落地：版本对上静默清锁，对不上就提示“没装完”，避免用户以为已经升过。
   useEffect(() => {
@@ -508,27 +770,10 @@ export function App() {
       return api.startUpdateDownload().then(() => { /* 进度由横幅轮询 */ })
     }).catch(() => { markFailed() })
     return () => { alive = false }
-  }, [ready, updateCheck, settings.autoCheckUpdate, settings.autoDownloadUpdate])
-
-  // 只自动出现一次：点过「不再显示」或已经看过就不再弹。侧栏入口始终可手动打开。
-  useEffect(() => {
-    if (!ready || !splashDone) return
-    const prefs = loadGuidePrefs()
-    if (prefs.seen || prefs.hidden) return
-    saveGuidePrefs({ seen: true })
-    const timer = window.setTimeout(() => setGuideOpen(true), 420)
-    return () => window.clearTimeout(timer)
-  }, [ready, splashDone])
+  }, [ready, updateCheck, settings.autoCheckUpdate, settings.autoDownloadUpdate, settings.updateChannel])
 
   const finishSplash = useCallback(() => setSplashDone(true), [])
   const retryBoot = useCallback(() => setBootAttempt(value => value + 1), [])
-  const openGuide = useCallback(() => {
-    // 侧栏 / 设置入口要的是完整清单，不能只留一颗圆钮。
-    saveGuidePrefs({ collapsed: false })
-    setGuideExpand(value => value + 1)
-    setGuideOpen(true)
-  }, [])
-  const closeGuide = useCallback(() => setGuideOpen(false), [])
   const markGuideChat = useCallback(() => setGuideChatStarted(true), [])
   const markGuideWorkspace = useCallback(() => {
     setGuideWorkspaceSeen(true)
@@ -561,13 +806,11 @@ export function App() {
 
   // 安装器拉不起来时的第三条路：不用现在装，退出应用时自动装（走壳层的退出即安装）。
   const enableQuitInstall = useCallback(() => {
-    void api.saveSettings({ ...settings, autoInstallOnQuit: true })
-      .then(next => {
-        adoptSettings(next)
-        toast('已开启：下次退出应用时会自动安装新版本')
-      })
-      .catch(() => toast('开启失败，可以在「设置 → 更新与公告」里手动打开'))
-  }, [settings, adoptSettings])
+    updateSettings({ autoInstallOnQuit: true })
+    void flushSettings()
+      .then(() => toast('已开启：下次退出应用时会自动安装新版本'))
+      .catch(() => toast('开启失败，可以在「设置 → 更新」里手动打开'))
+  }, [updateSettings, flushSettings])
 
   const running = useMemo(() => jobs.filter(job => job.state === 0 || job.state === 4).length, [jobs])
 
@@ -590,13 +833,35 @@ export function App() {
           />
         )
       case 'library':
-        return <LibraryPage hardware={hardware} onHardware={() => { /* popover handled inside page */ }} jobs={jobs} toast={toast} />
+        return <LibraryPage hardware={hardware} settings={settings} onChange={updateSettings} onHardware={() => { /* popover handled inside page */ }} jobs={jobs} toast={toast} />
       case 'models':
         return <ModelsPage toast={toast} onOpenChat={origin => goPage('chat', origin)} onOpenLibrary={openLibrary} />
       case 'downloads':
         return <DownloadsPage jobs={jobs} refresh={() => void refreshDownloads()} toast={toast} onOpenLibrary={openLibrary} />
       case 'settings':
-        return <SettingsPage settings={settings} onChange={patch => setSettings(prev => ({ ...prev, ...patch }))} onReset={adoptSettings} hardware={hardware} onOpenGuide={openGuide} jumpTo={settingsJump} onJumpHandled={() => setSettingsJump(null)} />
+        return (
+          <SettingsPage
+            settings={settings}
+            onChange={updateSettings}
+            hardware={hardware}
+            saveStatus={saveStatus}
+            onRetrySave={retrySettingsSave}
+            saveSettingsNow={flushSettings}
+            resetSettingsNow={resetSettingsNow}
+            guideSignals={{
+              models: chatModels?.models.length ?? 0,
+              loaded: chatModels?.loaded.length ?? 0,
+              backend: chatModels?.backend ?? '',
+              completedDownloads,
+              downloading: running,
+              chatStarted: guideChatStarted,
+              workspaceSeen: guideWorkspaceSeen,
+            }}
+            onGuideNavigate={goPage}
+            jumpTo={settingsJump}
+            onJumpHandled={() => setSettingsJump(null)}
+          />
+        )
     }
   }
 
@@ -608,9 +873,8 @@ export function App() {
       </div>
       <TitleBar page={page} agent={agent} onAgent={setAgent} />
       {ready && (
-        <div className={`workspace ${railCollapsed ? 'rail-collapsed' : ''}`}>
-          <Rail page={page} onNavigate={goPage} runningDownloads={running} backend={backend} onGuide={openGuide}
-            collapsed={railCollapsed} onToggle={() => setRailCollapsed(v => !v)} />
+        <div className="workspace" data-nav={navExpanded ? 'open' : 'closed'}>
+          <CapsuleNav page={page} onNavigate={goPage} runningDownloads={running} backend={backend} expanded={navExpanded} onToggle={toggleNav} />
           <main className="main shot-stage" id="main-content" tabIndex={-1}>
             <PageStage page={page} seq={seq} dir={dir} instant={instant} origin={origin} mode={settings.pageTransition}>
               {renderPage(page)}
@@ -638,25 +902,10 @@ export function App() {
         onEnableQuitInstall={enableQuitInstall}
         autoInstallOnQuit={settings.autoInstallOnQuit}
       />
-      {ready && splashDone && guideOpen && (
-        <Guide
-          signals={{
-            models: chatModels?.models.length ?? 0,
-            loaded: chatModels?.loaded.length ?? 0,
-            backend: chatModels?.backend ?? '',
-            completedDownloads,
-            downloading: running,
-            chatStarted: guideChatStarted,
-            workspaceSeen: guideWorkspaceSeen,
-          }}
-          onNavigate={goPage}
-          onClose={closeGuide}
-          expandToken={guideExpand}
-        />
-      )}
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pageAnnouncement}</div>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{settings.announceChanges ? toastText : ''}</div>
       <Toast text={toastText} />
+      <TipLayer />
     </div>
   )
 }

@@ -56,6 +56,43 @@ export interface CatalogModel {
   sources: number[]
   hasChecksum: boolean
 }
+export interface ModelPerformance {
+  decodeTokensPerSecond: number
+  prefillTokensPerSecond: number
+  firstTokenSeconds: number
+  gpuOffload: number
+  bottleneck: string
+  confidence: number
+  basis: string
+  decodeText: string
+  prefillText: string
+  firstTokenText: string
+  measured?: boolean
+  samples?: number
+  source?: string
+}
+export interface ModelMemoryPlan {
+  weightsGb: number
+  kvCacheGb: number
+  computeBufferGb: number
+  runtimeReserveGb: number
+  gpuWeightsGb: number
+  cpuWeightsGb: number
+  gpuKvGb: number
+  cpuKvGb: number
+  totalRequiredGb: number
+  budgetGb: number
+  headroomGb: number
+  contextTokens: number
+  maxContextTokens: number
+  contextFit: 'full' | 'reduced' | 'too-short'
+  offloadRatio: number
+  kvCacheType: number
+  kvCacheLabel: string
+  isMoE: boolean
+  activeParametersB: number
+  kvCacheNote?: string
+}
 export interface ModelFit {
   level: number
   requiredGb: number
@@ -63,8 +100,43 @@ export interface ModelFit {
   reason: string
   label: string
   usable: boolean
+  performance?: ModelPerformance | null
+  memoryPlan?: ModelMemoryPlan | null
 }
-export interface Recommendation { model: CatalogModel; variant: ModelVariant; fit: ModelFit }
+export interface ScoreBreakdown {
+  quality: number
+  speed: number
+  fit: number
+  context: number
+  confidence: number
+}
+export interface Recommendation {
+  model: CatalogModel
+  variant: ModelVariant
+  fit: ModelFit
+  score: number
+  quality: number
+  reasons: string[]
+  performance?: ModelPerformance | null
+  breakdown?: ScoreBreakdown | null
+}
+export interface ModelWeightOption {
+  variant: ModelVariant
+  fit: ModelFit
+  quality: number
+  score: number
+  recommended: boolean
+  reason: string
+  performance?: ModelPerformance | null
+  breakdown?: ScoreBreakdown | null
+}
+export interface ModelWeightPlan {
+  model: CatalogModel
+  mode: 'auto' | 'ask' | 'fixed'
+  preference: 'balanced' | 'quality' | 'speed'
+  recommendedFile: string
+  options: ModelWeightOption[]
+}
 export interface LibraryResult { models: CatalogModel[]; warning: string; hasWarning: boolean }
 
 export interface DownloadJob {
@@ -178,23 +250,36 @@ export type BackendChoice = 'auto' | 'embedded' | 'ollama' | 'edge0'
 /** 工作显示档位：detailed 每条都展开 / normal 只展开最新一条 / compact 默认全不展开。 */
 export type WorkDisplayMode = 'detailed' | 'normal' | 'compact'
 
+export type SettingsSavePhase = 'idle' | 'saving' | 'saved' | 'error'
+
+export interface SettingsSaveStatus {
+  phase: SettingsSavePhase
+  error?: string
+}
+
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark' | 'scheduled'
   /** 定时主题的浅色开始时间（HH:mm）；只在 theme=scheduled 时生效。 */
   themeLightAt: string
   /** 定时主题的深色开始时间（HH:mm）；与浅色开始相同则按浅色处理。 */
   themeDarkAt: string
+  /**
+   * 视觉皮肤：ink 是默认的墨色语言（描边分层、不透明卡片）；
+   * glass 是 iOS 27 风格的液态玻璃（毛玻璃模糊、半透明层叠、动态光影、连续圆角）。
+   * 与 material、tint、theme 正交，可以任意叠加。
+   */
+  skin: 'ink' | 'glass'
   /** 界面色板：只换画布、导航与卡片的中性底，不动强调色与语义色。 */
-  tint: 'neutral' | 'sand' | 'mist' | 'celadon' | 'plum' | 'custom'
+  tint: 'ink' | 'paper' | 'jade' | 'dusk' | 'ember' | 'custom'
   /** 自定义色板的种子色（#RRGGBB）；只在 tint=custom 时生效。 */
   tintSeed: string
   /** 自定义色板的浓度（0–100）；只在 tint=custom 时生效。 */
   tintStrength: number
   /** 窗口材质：云母 / 云母 Alt（标签页云母）/ 亚克力 / 经典模糊 / 纯色。 */
   material: 'solid' | 'mica' | 'mica-alt' | 'acrylic' | 'blur'
-  /** 材质通透度：只影响透明材质，纯色固定不透明。 */
-  materialDepth: 'clear' | 'standard' | 'thick'
-  /** 圆角：只缩放四档圆角令牌，不改组件结构。 */
+  /** 材质通透度：0 = 最通透，100 = 最厚实；只影响透明材质，纯色固定不透明。 */
+  materialDepth: number
+  /** 圆角：只缩放五档圆角令牌，不改组件结构。 */
   cornerRadius: 'sharp' | 'standard' | 'round'
   /** 界面密度：只调主要容器的留白，不改字号。 */
   density: 'compact' | 'standard' | 'comfortable'
@@ -246,6 +331,26 @@ export interface AppSettings {
   motion: boolean
   /** 换页效果：oneshot 一镜到底（两层同框整幅推移）/ fade 上浮淡入。只在页面动画打开时生效。 */
   pageTransition: 'oneshot' | 'fade'
+  /** 下载量化档位：auto 算法挑 / ask 下载前选 / fixed 按首选档位。 */
+  modelWeightMode: 'auto' | 'ask' | 'fixed'
+  /** 推荐偏好：均衡 / 质量优先 / 速度优先。 */
+  modelPreference: 'balanced' | 'quality' | 'speed'
+  /** 固定档位模式的首选量化。 */
+  modelPreferredQuant: string
+  /** 推荐与下载评估使用的上下文长度：4096 / 8192 / 16384 / 32768。 */
+  modelFitContext: number
+  /** 是否允许显存放不下时把部分层卸载到 CPU。 */
+  modelAllowCpuOffload: boolean
+  /** KV cache 精度；量化 V 缓存依赖 Flash Attention。 */
+  modelKvCacheType: 'f16' | 'q8_0' | 'q4_0'
+  /** Flash Attention；关闭时量化 KV 自动回退 f16。 */
+  modelFlashAttention: boolean
+  /** 是否用真实对话/测速样本校准推荐速度。 */
+  modelUseMeasuredPerformance: boolean
+  /** 低于该解码速度的档位标记慢速；0 表示不限制。 */
+  modelMinDecodeTokensPerSecond: number
+  /** 模型目录合并方式：merged 同一模型各来源合成一张卡 / split 按来源拆开。 */
+  modelCatalogGrouping: 'merged' | 'split'
   /** 启动页动画：full 完整 / quick 快速。 */
   startupSplash: 'full' | 'quick'
   /** 启动后打开哪一页。 */
@@ -258,8 +363,8 @@ export interface AppSettings {
   chatFont: string
   /** 长行自动换行；关闭后超长代码与日志横向滚动。 */
   chatWrapLong: boolean
-  /** 任务模式下步骤与思考的显示档位；缺省按普通处理。 */
-  chatWorkDisplay?: WorkDisplayMode
+  /** 任务模式下步骤与思考的显示档位。 */
+  chatWorkDisplay: WorkDisplayMode
   /** 默认 Agent 形态；last 表示沿用上次选择。 */
   defaultAgentMode: 'last' | 'office' | 'code'
   /** 诊断日志总开关；默认关闭，打开后应用日志与对话日志才落盘。 */

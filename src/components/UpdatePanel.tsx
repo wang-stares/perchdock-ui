@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { Check, Copy, Download, ExternalLink, FolderOpen, Megaphone, RefreshCw, X } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, FolderOpen, Megaphone, Pause, RefreshCw, X } from 'lucide-react'
 import { api, installUpdate } from '../api'
 import type { UpdateCheck, UpdateDownload } from '../types'
 
@@ -284,6 +284,7 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
   )
   const installerReady = ready && !deltaReady
   const downloading = download?.state === 'downloading' || download?.state === 'verifying'
+  const pauseable = download?.state === 'downloading'
   const paused = download?.state === 'paused'
   // 增量没起来会立刻转去下完整包；下载状态一离开 ready，确认框必须收起，
   // 否则“确认重启”会悬在新一轮下载上面，用户再点只会得到“安装包还没下载完成”。
@@ -335,7 +336,7 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
               : ready ? `v${check.latestVersion} 已准备好`
               : check.downgrade ? `可换回正式版 v${check.latestVersion}`
               : `发现新版本 v${check.latestVersion}`}
-            {check.latestVersion.includes('-') ? ' · 测试版' : ''}{forced ? ' · 必须升级' : ''}
+            {check.latestVersion.includes('-') ? ' · 测试版' : !check.downgrade && check.currentVersion.includes('-') ? ' · 正式版' : ''}{forced ? ' · 必须升级' : ''}
           </div>
           <div className="update-banner-sub">
             当前 v{check.currentVersion}
@@ -348,7 +349,7 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
           </div>
         </div>
         {forced ? null : (
-          <button type="button" className="update-banner-close" aria-label="忽略此版本" title="忽略此版本（不再提示这一版）" onClick={onDismiss}>
+          <button type="button" className="update-banner-close" aria-label="忽略此版本" data-tip="忽略此版本（不再提示这一版）" onClick={onDismiss}>
             <X size={15} aria-hidden />
           </button>
         )}
@@ -441,17 +442,21 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                className="btn primary sm"
-                disabled={busy || downloading || !check.asset}
-                onClick={() => void start()}
-              >
-                <Download aria-hidden />
-                {downloading ? '下载中…' : download?.state === 'failed' ? '重新下载' : '开始下载'}
-              </button>
-              {downloading && (
-                <button type="button" className="btn ghost sm" onClick={() => void pause()}>暂停</button>
+              {!downloading && (
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  disabled={busy || !check.asset}
+                  onClick={() => void start()}
+                >
+                  <Download aria-hidden />
+                  {busy ? '准备下载…' : download?.state === 'failed' ? '重新下载' : '开始下载'}
+                </button>
+              )}
+              {pauseable && (
+                <button type="button" className="btn sm" onClick={() => void pause()}>
+                  <Pause aria-hidden />暂停
+                </button>
               )}
               {download?.state === 'failed' && (
                 <>

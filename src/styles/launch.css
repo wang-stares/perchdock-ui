@@ -12,12 +12,13 @@
   background:
     radial-gradient(120% 90% at 50% 46%, transparent 52%, color-mix(in srgb, black 16%, transparent) 100%),
     linear-gradient(180deg, var(--rail-solid), var(--canvas-solid));
-  transition: opacity .5s ease, transform .56s cubic-bezier(.4, 0, .2, 1);
+  /* 退场是「进入工作台」的最后一道延迟：收紧到 .34s，不再让用户盯着启动页等半秒。 */
+  transition: opacity .34s ease, transform .38s cubic-bezier(.4, 0, .2, 1);
   will-change: opacity, transform;
 }
 .launch[data-phase="error"] { --emblem: var(--danger); --emblem-hi: color-mix(in srgb, var(--danger) 52%, white); }
 .launch.is-leaving { opacity: 0; transform: scale(1.03); pointer-events: none; }
-.launch.is-quick.is-leaving { transition-duration: .2s; }
+.launch.is-quick.is-leaving { transition-duration: .16s; }
 
 /* 两团缓慢流动的柔光：给纯色底一点纵深，不做星野与流星。 */
 .launch-aura { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -44,7 +45,7 @@
 }
 .launch-brand {
   display: flex; align-items: center; gap: 9px;
-  font-size: calc(13px * var(--ui-font-scale, 1)); font-weight: 600; letter-spacing: .08em; color: var(--text-2);
+  font-size: var(--fs-launch-brand); font-weight: 600; letter-spacing: .08em; color: var(--text-2);
 }
 .launch-chrome-spacer { flex: 1; align-self: stretch; }
 
@@ -57,21 +58,21 @@
 /* 码头：桩与水线是静态 SVG（只做一次 opacity 淡入）；船是独立 HTML 层，入场从左侧滑入停靠，
    停稳后内层随波轻晃、就绪时靠岸一顿。SVG 内部不做任何动画，所以只走合成器，不重绘也不重排。
    器物用项目自绘图标同一套语言：圆头描边、不填充；线宽取视觉等效（4–7px），不照搬 24 栅格的 1.8。
-   淡入统一 200ms（对齐浮层 150ms / 页名 160ms 一档），位移收到 96px（项目动效克制）。 */
+   淡入统一 160ms（对齐浮层 130ms / 页名 190ms 一档），位移收到 96px（项目动效克制）。 */
 .launch-dock { position: relative; flex: none; width: 300px; height: 190px; }
 .launch-dock > * { position: absolute; inset: 0; }
 .launch-dock svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
-.launch-dock-base { opacity: 0; animation: lq-fade .2s ease .1s both; will-change: opacity; }
+.launch-dock-base { opacity: 0; animation: lq-fade .16s ease .08s both; will-change: opacity; }
 
 .launch-boat {
   opacity: 0; transform: translateX(-96px);
-  animation: lq-dock .9s cubic-bezier(.16, .84, .24, 1) .25s both;
+  animation: lq-dock .66s cubic-bezier(.16, .84, .24, 1) .18s both;
   will-change: transform, opacity;
 }
-.launch-boat-body { width: 100%; height: 100%; animation: lq-bob 4s ease-in-out 1.2s infinite; will-change: transform; }
+.launch-boat-body { width: 100%; height: 100%; animation: lq-bob 4s ease-in-out .9s infinite; will-change: transform; }
 .launch-boat-art { display: block; width: 100%; height: 100%; overflow: visible; }
-.launch-boat-art.is-ready { animation: lq-settle .45s cubic-bezier(.4, 0, .2, 1) both; will-change: transform; }
+.launch-boat-art.is-ready { animation: lq-settle .34s cubic-bezier(.4, 0, .2, 1) both; will-change: transform; }
 @keyframes lq-dock { from { opacity: 0; transform: translateX(-96px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes lq-bob {
   0%, 100% { transform: translateY(0) rotate(-.6deg); }
@@ -81,46 +82,46 @@
 @keyframes lq-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* 进度线：底轨 + scaleX 的填充 + translateX 的线头，三层各自一个合成层。
-   过渡用项目标准曲线与 .45s 节奏（换页 .32s → .45s 的同一档）。 */
+   过渡用项目标准曲线，时长 .32s，与换页入场 300ms 同一档。 */
 .launch-line {
   position: relative; flex: none; width: 320px; height: 12px; margin-top: 22px;
-  opacity: 0; animation: lq-fade .2s ease 1.05s both;
+  opacity: 0; animation: lq-fade .16s ease .78s both;
 }
 .launch-line-track { position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: var(--line-strong); opacity: .5; }
 .launch-line-fill {
   position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: var(--emblem);
-  transform-origin: 0 50%; transition: transform .45s cubic-bezier(.4, 0, .2, 1); will-change: transform;
+  transform-origin: 0 50%; transition: transform .32s cubic-bezier(.4, 0, .2, 1); will-change: transform;
 }
 .launch-line-head {
   position: absolute; left: -3px; top: 3px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--emblem-hi); transition: transform .45s cubic-bezier(.4, 0, .2, 1); will-change: transform;
+  background: var(--emblem-hi); transition: transform .32s cubic-bezier(.4, 0, .2, 1); will-change: transform;
 }
 
-/* 字标：每个字从遮罩下浮起，不做扫光。字族用标题字族 --display，字号乘 --ui-font-scale
-   （docs/design.md：界面文字统一乘它，用户调大字号时启动页跟着变）。 */
+/* 字标：每个字从遮罩下浮起，不做扫光。字族用标题字族 --display，字号走 --fs-launch-word
+   （theme.css 给三档字号各一张整数表，不用 calc 缩放，避免半像素字号发糊）。 */
 .launch-word {
   display: flex; gap: .34em; margin-top: 6px; padding-left: .34em;
   font-family: var(--display);
-  font-size: calc(38px * var(--ui-font-scale, 1)); font-weight: 300; letter-spacing: .34em; line-height: 1.1; color: var(--text);
+  font-size: var(--fs-launch-word); font-weight: 300; letter-spacing: .34em; line-height: 1.1; color: var(--text);
 }
 .launch-word span { display: inline-block; overflow: hidden; padding: .1em 0; }
 .launch-word i {
   display: inline-block; font-style: normal; opacity: 0; transform: translateY(108%);
-  animation: lq-rise .95s cubic-bezier(.16, .84, .24, 1) both;
+  animation: lq-rise .7s cubic-bezier(.16, .84, .24, 1) both;
 }
-.launch-word span:nth-child(1) i { animation-delay: .55s; }
-.launch-word span:nth-child(2) i { animation-delay: .68s; }
+.launch-word span:nth-child(1) i { animation-delay: .4s; }
+.launch-word span:nth-child(2) i { animation-delay: .5s; }
 @keyframes lq-rise { from { opacity: 0; transform: translateY(108%); } to { opacity: 1; transform: translateY(0); } }
 
 .launch-status {
   margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-size: calc(12px * var(--ui-font-scale, 1)); letter-spacing: .04em; color: var(--text-3);
-  opacity: 0; animation: lq-fade .2s ease 1.05s both;
+  font-size: var(--fs-launch-status); letter-spacing: .04em; color: var(--text-3);
+  opacity: 0; animation: lq-fade .16s ease .78s both;
 }
 .launch-dot {
   width: 5px; height: 5px; border-radius: 50%; background: var(--emblem);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--emblem) 18%, transparent);
-  animation: lq-pulse 1.5s ease-in-out infinite;
+  animation: lq-pulse 1.2s ease-in-out infinite;
 }
 .launch-dot.ready { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); animation: none; }
 .launch-dot.error { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); animation: none; }
@@ -131,17 +132,17 @@
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 28%, transparent);
-  animation: lq-fade-up .3s ease both;
+  animation: lq-fade-up .22s ease both;
 }
-.launch-error p { margin: 0 0 12px; font-size: calc(13px * var(--ui-font-scale, 1)); line-height: 1.7; color: var(--text-2); word-break: break-word; }
+.launch-error p { margin: 0 0 12px; font-size: var(--fs-launch-brand); line-height: 1.7; color: var(--text-2); word-break: break-word; }
 .launch-error .btn.primary { background: var(--danger); color: #fff; }
 @keyframes lq-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
 .launch-skip {
   margin-top: 18px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
-  font: inherit; font-size: calc(11px * var(--ui-font-scale, 1)); letter-spacing: .04em; color: var(--text-3); cursor: pointer;
-  opacity: 0; animation: lq-fade .2s ease 1.25s both;
-  transition: color .2s ease, background-color .2s ease;
+  font: inherit; font-size: var(--fs-launch-foot); letter-spacing: .04em; color: var(--text-3); cursor: pointer;
+  opacity: 0; animation: lq-fade .16s ease .92s both;
+  transition: color .13s ease, background-color .13s ease;
 }
 .launch-skip:hover { color: var(--text); background: var(--surface-soft); }
 .launch-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -153,7 +154,7 @@
 .launch-foot {
   position: relative; z-index: 2; flex: none;
   display: flex; justify-content: space-between; padding: 14px 22px 16px;
-  font-size: calc(11px * var(--ui-font-scale, 1)); letter-spacing: .04em; color: var(--text-3);
+  font-size: var(--fs-launch-foot); letter-spacing: .04em; color: var(--text-3);
 }
 .launch-foot-mid { opacity: .7; }
 
@@ -180,7 +181,7 @@
 /* 矮窗口：码头整体缩放（静态 transform），各层等比跟着缩，不出现滚动条。 */
 @media (max-height: 720px) {
   .launch-dock { transform: scale(.82); margin: -17px 0; }
-  .launch-word { font-size: calc(32px * var(--ui-font-scale, 1)); }
+  .launch-word { font-size: var(--fs-launch-word-short); }
   .launch-status { margin-top: 22px; }
 }
 @media (max-height: 620px) {

@@ -280,7 +280,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
     <div className="page models-page">
       <div className="page-head">
         <div className="page-head-copy">
-          <div className="eyebrow">Runtime</div>
+          <div className="eyebrow" lang="en">Runtime</div>
           <h1 className="page-title">我的模型</h1>
           <p className="page-sub">
             启动哪一份，对话与代理就用哪一份。本地模型换一份要重载权重、历史也要整段重算，所以会话一旦绑上就跟着它走到底；
@@ -301,8 +301,10 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
             <strong>{loading && !runtime ? '—' : running.length}</strong>
             <small>份模型驻留</small>
           </div>
-          <p>{runtime
-            ? `${runtime.backend} · ${runtime.connected ? (runtime.detail || '已连接') : (runtime.detail || '未连接')}`
+          {/* 后端详情里可能是一整串 exe 候选路径，主卡只留一句状态；
+              完整内容放 title，排查时悬停可见，不再把卡片撑成一堵路径墙。 */}
+          <p data-tip={runtime?.detail}>{runtime
+            ? (runtime.connected ? `${runtime.backend} · 已连接` : '未连接')
             : loading ? '正在读取运行态…' : '读不到运行态'}
           </p>
         </div>
@@ -382,7 +384,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
             {[0, 1].map(index => (
               <article className="model-card skeleton" key={index} aria-hidden>
                 <div className="model-top">
-                  <div className="model-avatar skeleton-avatar shimmer" />
+                  <div className="skeleton-avatar shimmer" />
                   <div className="model-title">
                     <div className="skeleton-line shimmer" style={{ width: '62%' }} />
                     <div className="skeleton-line shimmer" style={{ width: '38%', marginTop: 8 }} />

@@ -1,0 +1,604 @@
+/*
+ * 主题层：所有写在 <html> 上的令牌都在这里，按固定层序声明。
+ *
+ * ── 为什么单独一个文件 ──
+ * 早期把令牌拆在 global.css（基底 / 明暗 / 纯色 / 高对比 / 代码块）和 mica.css（材质 alpha）两处，
+ * 两个文件各自用不同特异性的选择器互相压制：
+ *   - `[data-material="solid"]` 在 global.css 里定义了两次，前一次被 `[data-theme="dark"]` 盖掉，
+ *     后一次才生效——靠「同权重后定义者胜」维持，删一行就塌；
+ *   - mica.css 的 `:root[data-material=…]`（0,2,0）压过 `[data-contrast="high"]`（0,1,0），
+ *     于是高对比模式在四种透明材质下完全失效（实测 soft/hover 与标准档逐字节相同）。
+ *
+ * ── 现在的规则 ──
+ * 1. 每一层都用 `:where()` 包住，特异性一律归零，**层序只由本文件的源码顺序决定**。
+ * 2. 层序固定：基底 → 明暗 → 材质 → 对比度 → 代码块 → 版式档位 → 皮肤。
+ *    越靠后的层越优先，所以高对比永远压过材质，皮肤永远压过前面所有层。
+ * 3. 复合层（明暗 × 材质、明暗 × 对比度……）紧跟在该维度的浅色规则之后，同样归零权重。
+ * 4. 组件样式在 global.css，只读令牌、不重新定义；需要覆盖时写普通选择器（权重自然更高）。
+ *
+ * ── 变量规范 ──
+ * - `--*-solid`：不透明底色，由 tint.ts 实时算好写进内联样式；材质层只决定它们的 alpha。
+ * - `--*-alpha`：材质的通透度百分比；`--depth-*` 是 App.tsx 写的无级偏移，两者相加后夹在 0–100%。
+ * - `--soft-rgb` / `--hover-rgb`：次级底与悬停底的基色三元组，明暗与材质各给各的。
+ * - 版式档位（圆角、字号）用**三档显式整数表**，不用 `calc(Npx * 缩放系数)`：
+ *   系数乘出来的 11.96px / 20.24px / 2.7px 在 WebView2 的灰度抗锯齿下会发糊。
+ */
+
+/* ── L0 基底：浅色墨色阶，所有令牌的出厂值 ───────────────────────────── */
+:where(:root) {
+  color-scheme: light dark;
+
+  /* 字体栈：中文回退链必须闭合——MiSans 缺席时标题与正文要落到同一款中文字体，
+     代码块里的中文注释不能掉到系统宋体（实测 --mono 只有西文时中文渲染成 NSimSun）。 */
+  --font: "MiSans VF", "MiSans", "HarmonyOS Sans SC", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --display: "MiSans VF", "MiSans", "HarmonyOS Sans SC", "Segoe UI Variable Display", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --mono: "Cascadia Code", "Cascadia Mono", ui-monospace, "MiSans VF", "Microsoft YaHei UI", "Microsoft YaHei", monospace;
+
+  /* ── 色彩：墨色中性阶 ──
+     三块中性底是色板唯一入口：透明材质的 alpha 与纯色都从 --*-solid 派生。
+     墨色阶按「纸 → 墨」排列，每级明度差固定，正文与次级文字的对比度不靠单点微调。 */
+  --canvas-solid: #f6f6f4;
+  --rail-solid: #fcfcfb;
+  --surface-solid: #ffffff;
+
+  /* ── 材质 alpha：L2 材质层只改这六个值，合成表达式只在下面写一次 ──
+     基底给的是「没有任何 data-material 属性」时的兜底：窗口透明、还没有材质信息，
+     画布必须够厚，否则启动第一帧会透出一整块壁纸。 */
+  --canvas-alpha: 86%;
+  --rail-alpha: 90%;
+  --surface-alpha: 96%;
+  --raised-alpha: 98%;
+  --soft-alpha: .042;
+  --hover-alpha: .066;
+  --soft-rgb: 24 24 22;
+  --hover-rgb: 24 24 22;
+
+  /* ── 通透度偏移：App.tsx 按 materialDepth 写 0–100 的无级偏移，纯色材质写 0 ── */
+  --depth-canvas: 0%;
+  --depth-rail: 0%;
+  --depth-surface: 0%;
+  --depth-raised: 0%;
+  --depth-soft: 0;
+
+  /* ── 三块底与次级底的合成：只在这里写一次 color-mix ──
+     clamp 兜住「alpha + 偏移」越界：color-mix 的百分比之和不为 100% 时会被静默归一化，
+     越界值会让底色悄悄变透或变实。 */
+  --canvas: color-mix(in srgb, var(--canvas-solid) clamp(0%, calc(var(--canvas-alpha) + var(--depth-canvas)), 100%), transparent);
+  --rail: color-mix(in srgb, var(--rail-solid) clamp(0%, calc(var(--rail-alpha) + var(--depth-rail)), 100%), transparent);
+  --surface: color-mix(in srgb, var(--surface-solid) clamp(0%, calc(var(--surface-alpha) + var(--depth-surface)), 100%), transparent);
+  --surface-raised: color-mix(in srgb, var(--surface-solid) clamp(0%, calc(var(--raised-alpha) + var(--depth-raised)), 100%), transparent);
+  --surface-soft: rgb(var(--soft-rgb) / clamp(0, calc(var(--soft-alpha) + var(--depth-soft)), 1));
+  --surface-hover: rgb(var(--hover-rgb) / clamp(0, calc(var(--hover-alpha) + var(--depth-soft)), 1));
+
+  --line: rgba(24, 24, 22, 0.075);
+  --line-strong: rgba(24, 24, 22, 0.15);
+  /* 墨色文字阶：--text 正文、--text-2 说明、--text-3 元信息，浅色下逐级降一档明度。
+     `--text-3` 按「卡片最坏合成底上仍 ≥4.5:1」定点：原来的 #77776f 在纯白上只有 4.51:1，
+     卡片一旦带一点通透（96% 叠在薄画布上）就掉到 3.7–3.9。压到 #6e6e67 后最坏档 4.77:1。 */
+  --text: #161614;
+  --text-2: #4a4a46;
+  --text-3: #6e6e67;
+  /* 强调色四件套：底色 / hover / soft（选中底）/ softer（焦点外圈）。运行时由 App.tsx 改写。
+     `--accent-text` 是「强调色当文字或图标用」的安全色：强调色本身落在中明度带，
+     当文字时对卡片底到不了 4.5:1（出厂蓝在纯白上只有 4.47:1），App.tsx 按对比度往黑压到达标。 */
+  --accent: #2e6bff;
+  --accent-hover: #1f56e0;
+  --accent-soft: #e8efff;
+  --accent-softer: rgba(46, 107, 255, 0.09);
+  --accent-text: #2454c7;
+  --on-accent: #ffffff;
+  /* 语义色统一明度台阶：浅色下都是 L≈45 的中明度，soft 底透明度一致（0.11–0.12）。
+     三档都按「当文字落在自己的 soft 底上仍 ≥4.5:1」压过一遍：原来的 #0f8a52 / #a86400 /
+     #d43d2f 在纯白上是 4.40 / 4.68 / 4.66，压上 11% 的同色底后掉到 3.59–4.01。
+     soft 底与 `--accent-soft` 同理走实底：薄画布上 11% 的同色底等于没有底。 */
+  --success: #0c7a48;
+  --success-soft: color-mix(in srgb, #0c7a48 11%, var(--surface-solid));
+  --warn: #9a5c00;
+  --warn-soft: color-mix(in srgb, #9a5c00 12%, var(--surface-solid));
+  --danger: #c23629;
+  --danger-soft: color-mix(in srgb, #c23629 11%, var(--surface-solid));
+  /* 阴影只有三档，只给浮层、胶囊导航、分段选中块与开关；卡片一律 1px 描边。 */
+  --shadow-sm: 0 1px 2px rgba(18, 18, 16, 0.05);
+  --shadow-md: 0 18px 44px -26px rgba(18, 18, 16, 0.24);
+  --shadow-rail: 0 20px 44px -28px rgba(18, 18, 16, 0.24);
+  /* 开关滑块是第四个允许带阴影的部件：它浮在轨道上，需要一层极小的投影交代高度。 */
+  --shadow-knob: 0 1px 3px rgba(18, 18, 16, 0.18);
+  --knob-on: #ffffff;
+  /* 色块边界：填充色由用户任选，边界不能跟主题走，否则浅色块会融进浅色底。
+     这两个值只给色板 / 强调色选择器用，是「色块自身轮廓」语义，不是界面描边。 */
+  --swatch-edge: rgba(0, 0, 0, 0.12);
+  --swatch-lift: 0 1px 2px rgba(0, 0, 0, 0.10);
+  /* 对话代码块：浅色主题也不做刺眼的全黑块，和界面保持同一层材质 */
+  --code-bg: #f5f7f9;
+  --code-head: #eceff3;
+  --code-border: rgba(0, 0, 0, 0.08);
+  --code-text: #1f2937;
+  --hl-comment: #6b7280;
+  --hl-keyword: #c0264b;
+  --hl-string: #0a5f8a;
+  --hl-number: #8a4b08;
+  --hl-title: #6d3ac7;
+  --hl-attr: #0f5fa8;
+  --hl-meta: #7a4b00;
+  --hl-deletion: #b42318;
+  --hl-addition: #0d7a45;
+
+  /* ── 圆角五档：xs 内嵌元素 / sm 控件 / 卡片 / lg 浮层 / pill 胶囊。组件只引这五个，不写 px ──
+     三档版式各有一张整数表（见 L5），这里给标准档。 */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  /* ── 字阶：七级，组件只引令牌 ──
+     caption 徽标与脚注 / meta 元信息 / body 正文 / title 卡片标题 / heading 分区标题 /
+     headline 页标题 / display 数据大字。三档字号各有一张整数表（见 L5），这里给标准档。 */
+  --fs-caption: 10px;
+  --fs-meta: 12px;
+  --fs-body: 13px;
+  --fs-title: 15px;
+  --fs-heading: 17px;
+  --fs-headline: 22px;
+  --fs-display: 28px;
+  /* 启动页单独一套：它不参与界面字阶，但必须跟着字号档位走整数。 */
+  --fs-launch-brand: 13px;
+  --fs-launch-status: 12px;
+  --fs-launch-foot: 11px;
+  --fs-launch-word: 38px;
+  --fs-launch-word-short: 32px;
+
+  /* 字重四档：全部落在 MiSans VF 的真实轴（150–700）内，不合成粗体。 */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  /* 行高四档 + none：none 只给单行徽标（角标、进度环数字），它们靠 place-items 居中，不靠行高。 */
+  --lh-none: 1;
+  --lh-tight: 1.25;
+  --lh-snug: 1.45;
+  --lh-normal: 1.6;
+  --lh-relaxed: 1.75;
+  /* 字距三档：标题归零（负值在 WebView2 灰度抗锯齿下发糊）、标签微张、大写标签更张。
+     中文界面下这两档默认归零（见 L0 末尾的 :lang 规则），只有标了 lang="en" 的纯西文标签才跟踪。 */
+  --ls-none: 0;
+  --ls-label: .03em;
+  --ls-caps: .08em;
+  /* ── 间距标尺：十级，4px 基准 ──
+     组件的 padding / gap / margin 只引这些；1–2 是微调，3–5 是控件内边距，6–9 是容器留白，
+     10 只给页面底部收尾与宽松密度的版心留白。 */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 8px;
+  --sp-4: 12px;
+  --sp-5: 16px;
+  --sp-6: 20px;
+  --sp-7: 24px;
+  --sp-8: 32px;
+  --sp-9: 48px;
+  --sp-10: 56px;
+  /* 正文与头像 / 分区图标的左对齐基准：头像宽 34px + 8px 间隙。
+     凡是「跟头像右侧对齐」的缩进都引这一个，不要各写各的 42px。 */
+  --gutter: 42px;
+  /* 骨架尺寸：标题栏只是一条拖拽带，导航是一条浮动胶囊，内容全幅铺在画布上。 */
+  --titlebar-h: 44px;
+  --capsule-w: 60px;
+  /* 展开态宽度：只有收起 / 展开两档，不做拖拽调宽。 */
+  --capsule-w-open: 200px;
+  --capsule-gap: 12px;
+  --page-max: 1160px;
+  --reading-max: 760px;
+  /* ── 动效：曲线四条 + 时长五档，全应用只引用变量 ──
+     out 入场与展开 / in-out 状态过渡 / in 关闭与缩回 / spring 滑块与按下回弹。
+     时长按「快、爽、自然」校准：比早期整体收紧约三成，但曲线不改——
+     ease-out 前段快、末段缓，缩短后仍是「迅速到位、轻柔收尾」，不会退化成匀速的机械感。
+     五档的比例保持不变（1 : 1.44 : 2.11 : 3.11 : 4.44），动效层级关系不被速度打乱。 */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+  --ease-in: cubic-bezier(.5, 0, .75, .2);
+  --ease-spring: cubic-bezier(.22, 1.25, .36, 1);
+  --dur-1: 90ms;
+  --dur-2: 130ms;
+  --dur-3: 190ms;
+  --dur-4: 280ms;
+  --dur-5: 400ms;
+  /* 浮层（toast、设备信息、确认卡）关着时相对打开位置抬起多少 */
+  --lift: 10px;
+}
+
+/* 中文界面下不跟踪字距：汉字本身有天然间距，.08em 会把标签拉散（实测 13px 中文宽度 221px → 238.68px）。
+   纯西文标签（眉题、代码语言名、HEX 输入）在 TSX 里标 lang="en"，用下面的规则把字距拿回来。 */
+:where(:lang(zh)) {
+  --ls-label: 0;
+  --ls-caps: 0;
+}
+:where(:lang(en)) {
+  --ls-label: .03em;
+  --ls-caps: .08em;
+}
+
+/* ── L1 明暗 ─────────────────────────────────────────────────────────── */
+:where([data-theme="light"]) { color-scheme: light; }
+:where([data-theme="dark"]) {
+  color-scheme: dark;
+  --canvas-solid: #151514;
+  --rail-solid: #1b1b1a;
+  --surface-solid: #212120;
+  --soft-rgb: 255 255 252;
+  --hover-rgb: 255 255 252;
+  --soft-alpha: .058;
+  --hover-alpha: .10;
+  --line: rgba(255, 255, 252, 0.085);
+  --line-strong: rgba(255, 255, 252, 0.16);
+  /* 深色墨色阶：文字是「纸」色，逐级降一档明度；带一点暖调，和浅色的墨色同源。
+     `--text-3` 同样按「卡片最坏合成底上仍 ≥4.5:1」抬亮：原来的 #8c8c85 在深色卡片上只有 4.34:1。 */
+  --text: #f3f3f0;
+  --text-2: #bcbcb6;
+  --text-3: #94948d;
+  --accent: #4d86ff;
+  --accent-hover: #6f9dff;
+  --accent-soft: rgba(77, 134, 255, 0.20);
+  --accent-softer: rgba(77, 134, 255, 0.11);
+  --accent-text: #5f92ff;
+  --on-accent: #ffffff;
+  /* 深色语义色统一抬到 L≈70，soft 底透明度一致（0.13），同样走实底。 */
+  --success: #5fd39a;
+  --success-soft: color-mix(in srgb, #5fd39a 13%, var(--surface-solid));
+  --warn: #eebd68;
+  --warn-soft: color-mix(in srgb, #eebd68 13%, var(--surface-solid));
+  --danger: #f0605a;
+  --danger-soft: color-mix(in srgb, #f0605a 13%, var(--surface-solid));
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 20px 48px -26px rgba(0, 0, 0, 0.72);
+  --shadow-rail: 0 20px 44px -26px rgba(0, 0, 0, 0.68);
+  --shadow-knob: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --swatch-edge: rgba(255, 255, 252, 0.16);
+  --swatch-lift: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --code-bg: #191b1f;
+  --code-head: #22252b;
+  --code-border: rgba(255, 255, 255, 0.08);
+  --code-text: #e6e9ee;
+  --hl-comment: #8b9199;
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-number: #79c0ff;
+  --hl-title: #d2a8ff;
+  --hl-attr: #79c0ff;
+  --hl-meta: #ffa657;
+  --hl-deletion: #ffa198;
+  --hl-addition: #7ee787;
+}
+
+/* ── L2 材质：只改 alpha 与次级底基色，不复制 color-mix ───────────────
+   厚度顺序：云母 Alt（最接近实心）> 云母 > 亚克力 > 模糊（最透）。
+   透明材质下把次级底换成浅灰：压在壁纸上的深色半透明底只会把壁纸压脏。
+
+   ── 为什么画布敢打这么薄 ──
+   原生层（DWM 云母 / 亚克力 / 模糊）已经承担了材质差异，CSS 画布只是叠在上面的一层遮罩。
+   早期把四档压到 88–93% 等于给原生层盖了一层近实心的盖子：相邻材质合成色差 ΔE 只有
+   0.00–1.92，低于「肉眼可辨」的 2.3，换材质等于没换——这是「通透度不足、区分度不明显」
+   的直接原因。现在画布跨度 46%（浅）/ 38%（深），相邻两档在深色高饱和壁纸上的 ΔE 为
+   6.1 / 9.3 / 12.8 / 9.9。
+
+   ── 代价与对策 ──
+   画布变薄后底色不可控（壁纸可以是任意颜色），压在画布上的次级 / 元信息文字必然掉到
+   3:1 以下（实测 blur 最透档 `--text-3` 只有 1.35:1）。所以定一条硬规则：
+   **画布上的文字与图标一律用 `--text`，层级只靠字号与字重区分**（见 global.css 的
+   「画布文字」一节）。`--text` 在最透档仍达标：浅色 5.42:1、深色 4.51:1。
+   卡片（`--surface`）保持 96% 以上，卡片内的三级文字不受影响。 */
+:where([data-material="solid"]) {
+  --canvas-alpha: 100%;
+  --rail-alpha: 100%;
+  --surface-alpha: 100%;
+  --raised-alpha: 100%;
+  --soft-alpha: .045;
+  --hover-alpha: .07;
+}
+/* 云母：壁纸只贡献色调，不透纹理。 */
+:where([data-material="mica"]) {
+  --canvas-alpha: 82%;
+  --rail-alpha: 88%;
+  --surface-alpha: 98%;
+  --raised-alpha: 99%;
+  --soft-alpha: .26;
+  --hover-alpha: .46;
+  --soft-rgb: 240 240 240;
+  --hover-rgb: 232 232 232;
+}
+/* 云母 Alt：标签页云母，比云母更浅一档，壁纸色调更明显。 */
+:where([data-material="mica-alt"]) {
+  --canvas-alpha: 92%;
+  --rail-alpha: 95%;
+  --surface-alpha: 99%;
+  --raised-alpha: 100%;
+  --soft-alpha: .22;
+  --hover-alpha: .40;
+  --soft-rgb: 240 240 240;
+  --hover-rgb: 232 232 232;
+}
+/* 亚克力：壁纸已经过模糊，CSS 再留一层薄遮罩，既保住正文对比度，也让卡片不再像实心白块。 */
+:where([data-material="acrylic"]) {
+  --canvas-alpha: 68%;
+  --rail-alpha: 80%;
+  --surface-alpha: 97%;
+  --raised-alpha: 99%;
+  --soft-alpha: .30;
+  --hover-alpha: .50;
+  --soft-rgb: 240 240 240;
+  --hover-rgb: 232 232 232;
+}
+/* 经典模糊：更透更艳的 Aero，遮罩压到最低一档。 */
+:where([data-material="blur"]) {
+  --canvas-alpha: 54%;
+  --rail-alpha: 72%;
+  --surface-alpha: 96%;
+  --raised-alpha: 98%;
+  --soft-alpha: .36;
+  --hover-alpha: .56;
+  --soft-rgb: 240 240 240;
+  --hover-rgb: 232 232 232;
+}
+:where([data-theme="dark"][data-material="solid"]) {
+  --soft-rgb: 255 255 255;
+  --hover-rgb: 255 255 255;
+  --soft-alpha: .06;
+  --hover-alpha: .10;
+}
+/* 深色画布更厚一档：深色底叠亮壁纸会被整体抬亮，同样的 alpha 下背景明度更高，
+   正文对比度更紧。实测 blur 最透档（62%）叠亮壁纸时 `--text` 只有 4.51:1，
+   压在画布上的次级底再抬亮 2% 就掉到 4.33；抬到 66% 后最透档 5.17:1。 */
+:where([data-theme="dark"][data-material="mica"]) {
+  --canvas-alpha: 86%; --rail-alpha: 88%; --surface-alpha: 98%; --raised-alpha: 99%;
+  --soft-rgb: 255 255 255; --hover-rgb: 255 255 255;
+  --soft-alpha: .05; --hover-alpha: .09;
+}
+:where([data-theme="dark"][data-material="mica-alt"]) {
+  --canvas-alpha: 92%; --rail-alpha: 95%; --surface-alpha: 99%; --raised-alpha: 100%;
+  --soft-rgb: 255 255 255; --hover-rgb: 255 255 255;
+  --soft-alpha: .04; --hover-alpha: .08;
+}
+:where([data-theme="dark"][data-material="acrylic"]) {
+  --canvas-alpha: 78%; --rail-alpha: 80%; --surface-alpha: 97%; --raised-alpha: 99%;
+  --soft-rgb: 255 255 255; --hover-rgb: 255 255 255;
+  --soft-alpha: .06; --hover-alpha: .10;
+}
+:where([data-theme="dark"][data-material="blur"]) {
+  --canvas-alpha: 66%; --rail-alpha: 72%; --surface-alpha: 96%; --raised-alpha: 98%;
+  --soft-rgb: 255 255 255; --hover-rgb: 255 255 255;
+  --soft-alpha: .08; --hover-alpha: .12;
+}
+
+/* ── L3 对比度：只抬文字、描边、选中/悬停底；强调色与语义色不动 ─────────
+   这一层在材质之后，所以高对比永远压过材质——旧实现里它被 mica.css 的高特异性选择器盖掉。 */
+:where([data-contrast="high"]) {
+  --text: #000000;
+  --text-2: #171715;
+  --text-3: #262624;
+  --line: rgba(0, 0, 0, 0.15);
+  --line-strong: rgba(0, 0, 0, 0.30);
+  --soft-rgb: 0 0 0;
+  --hover-rgb: 0 0 0;
+  --soft-alpha: .055;
+  --hover-alpha: .09;
+}
+:where([data-theme="dark"][data-contrast="high"]) {
+  --text: #ffffff;
+  --text-2: rgba(255, 255, 252, 0.95);
+  --text-3: #d8d8d2;
+  --line: rgba(255, 255, 252, 0.21);
+  --line-strong: rgba(255, 255, 252, 0.36);
+  --soft-rgb: 255 255 252;
+  --hover-rgb: 255 255 252;
+  --soft-alpha: .11;
+  --hover-alpha: .16;
+}
+
+/* ── L4 代码块配色：follow 继承主题；light / dark 强制一套，界面主题与材质不动 ──
+   语言标签、复制按钮、滚动条都从代码令牌派生，深色代码块放进浅色界面也不会瞎。 */
+:where([data-code-theme="light"]) {
+  --code-bg: #f5f7f9;
+  --code-head: #eceff3;
+  --code-border: rgba(0, 0, 0, 0.08);
+  --code-text: #1f2937;
+  --hl-comment: #6b7280;
+  --hl-keyword: #c0264b;
+  --hl-string: #0a5f8a;
+  --hl-number: #8a4b08;
+  --hl-title: #6d3ac7;
+  --hl-attr: #0f5fa8;
+  --hl-meta: #7a4b00;
+  --hl-deletion: #b42318;
+  --hl-addition: #0d7a45;
+}
+:where([data-code-theme="dark"]) {
+  --code-bg: #191d24;
+  --code-head: #222833;
+  --code-border: rgba(255, 255, 255, 0.08);
+  --code-text: #e6edf3;
+  --hl-comment: #8b949e;
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-number: #79c0ff;
+  --hl-title: #d2a8ff;
+  --hl-attr: #79c0ff;
+  --hl-meta: #ffa657;
+  --hl-deletion: #ffa198;
+  --hl-addition: #7ee787;
+}
+:where([data-code-theme="light"]) .md-code { color-scheme: light; }
+:where([data-code-theme="dark"]) .md-code { color-scheme: dark; }
+
+/* ── L5 版式档位：三档显式整数表 ─────────────────────────────────────
+   早期用 `calc(Npx * 系数)` 缩放，系数 .92 / 1.1 / .45 / 1.4 乘出来全是半像素
+   （11.96px、20.24px、13.8px、2.7px），WebView2 只做灰度抗锯齿时这些字号会发糊。
+   这里逐档给整数，组件仍然只引令牌，不写 px。 */
+:where([data-radius="sharp"]) {
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 9px;
+}
+:where([data-radius="round"]) {
+  --radius-xs: 8px;
+  --radius-sm: 14px;
+  --radius: 20px;
+  --radius-lg: 28px;
+}
+:where([data-font="small"]) {
+  --fs-caption: 10px;
+  --fs-meta: 11px;
+  --fs-body: 12px;
+  --fs-title: 14px;
+  --fs-heading: 16px;
+  --fs-headline: 20px;
+  --fs-display: 26px;
+  --fs-launch-brand: 12px;
+  --fs-launch-status: 11px;
+  --fs-launch-foot: 11px;
+  --fs-launch-word: 34px;
+  --fs-launch-word-short: 28px;
+}
+:where([data-font="large"]) {
+  --fs-caption: 11px;
+  --fs-meta: 13px;
+  --fs-body: 14px;
+  --fs-title: 16px;
+  --fs-heading: 19px;
+  --fs-headline: 24px;
+  --fs-display: 31px;
+  --fs-launch-brand: 14px;
+  --fs-launch-status: 13px;
+  --fs-launch-foot: 12px;
+  --fs-launch-word: 42px;
+  --fs-launch-word-short: 36px;
+}
+
+/* ── L6 皮肤：视觉语言层，与材质、色板、明暗正交 ─────────────────────
+   ink 是默认的墨色语言（描边分层、卡片近实心）；glass 是液态玻璃。
+   根级令牌在这里给，组件级的片体、边缘光与圆角在 glass.css。
+
+   ── 上一版为什么「一点都不像玻璃」（真机合成截图的结论） ──
+   原生亚克力确实把窗口后面的桌面糊成了一片柔和的色块，但 CSS 这一侧把它盖死了：
+   画布 68%、卡片 97%，叠起来卡片区域只剩约 1% 的壁纸透出来；高光又是白底上的白线。
+   于是整窗读成「浅色实心界面」，只有画布边缘看得出一点壁纸。
+   玻璃皮肤要同时做三件事，缺一件都不像：
+   1. 画布与面板一起打薄（下面按材质给），让 DWM 糊过的壁纸真正透出来；
+   2. 边缘光要落在半透明的片体上才看得见——片体越透，高光越像玻璃；
+   3. 面板要有柔和的外投影把半透明片从画布里抬出来，否则片和底糊成一片。
+
+   ── 为什么按材质分别给，而不是皮肤统一一个值 ──
+   皮肤与材质正交：玻璃只决定「面板长什么样」，不抹掉材质之间的次序。
+   四档透明材质仍然按「越透越薄」排（模糊 < 亚克力 < 云母 < 云母 Alt），
+   纯色材质没有壁纸可透，保持实心，玻璃感只由边缘光与光泽承担。 */
+:where([data-skin="glass"]) {
+  --radius-scale-boost: 1;
+  /* 边缘光五件套：顶边镜面、左边次高光、整圈细边、底边暗线、右边暗线——光从左上打下来。
+     全部是零模糊 inset：不改盒模型（不挤内容一像素）、不新增伪元素，卡片再多也只是几次矩形填充。
+     上一版给这里挂过一层 26px 模糊的内发光，实测换页与胶囊展开时每帧重算，胶囊最长帧从 17ms 抬到 116ms。 */
+  --glass-hi: rgba(255, 255, 255, 0.98);
+  --glass-hi-side: rgba(255, 255, 255, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.44);
+  --glass-lo: rgba(14, 16, 22, 0.13);
+  --glass-lo-side: rgba(14, 16, 22, 0.07);
+  /* 顶部内发光改用渐变层画：一道向下衰减的柔光，交代玻璃的厚度。
+     渐变只是一次填充，比模糊阴影便宜一个量级，效果几乎一样。
+     带宽用 px 固定、按面板高度的 44% 封顶：HyperOS 逆向表里倒角带是 18–72px 的固定宽度，
+     不是按面板高度取百分比——百分比会让长卡片顶部糊掉一大片，小控件上又会太窄。 */
+  --glass-glow: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0, rgba(255, 255, 255, 0.04) min(8px, 22%), rgba(255, 255, 255, 0) min(20px, 38%));
+  /* 抬起：只用几层零模糊的阶梯投影，不再加 1px 深灰描边——深色硬边会把通透玻璃读成塑料壳。
+     柔和投影留给悬停——一次只有一张卡在重算。 */
+  --glass-elev: 0 1px 1px 0 rgba(14, 16, 22, 0.05), 0 5px 14px -6px rgba(14, 16, 22, 0.14), 0 18px 40px -18px rgba(14, 16, 22, 0.26);
+  --glass-elev-hover: 0 1px 2px 0 rgba(14, 16, 22, 0.06), 0 8px 20px -8px rgba(14, 16, 22, 0.16), 0 22px 46px -18px rgba(14, 16, 22, 0.30);
+  /* 胶囊导航要动宽度，投影保持零模糊（模糊阴影在宽度动画里每帧重算会卡）；
+     静态卡片用柔和投影，不再叠三层硬阶梯暗边。 */
+  --glass-rail: 0 1px 0 0 rgba(14, 16, 22, 0.06), 0 4px 0 0 rgba(14, 16, 22, 0.028);
+  /* 片体底：斜向光泽 + 顶部内发光 + 底部收边叠在通透底色上。都是静态渐变，不新增伪元素、不占合成层。
+     底部收边两件事：最外沿一道对侧高光（光从左上打下来，底边吃到的是反射光，对应 HyperOS 的
+     `lightOppositeIntensity` / `innerBottom`），往里再压一点暗交代厚度——亮底上白底叠白线读不出厚度。 */
+  --glass-sheen: linear-gradient(158deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0) 54%);
+  --glass-shade: linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0, rgba(255, 255, 255, 0.02) 2px, rgba(14, 16, 22, 0.10) 10px, rgba(14, 16, 22, 0) min(30px, 44%));
+  --glass-sheet: var(--glass-sheen), var(--glass-glow), var(--glass-shade), var(--surface);
+  --glass-sheet-raised: var(--glass-sheen), var(--glass-glow), var(--glass-shade), var(--surface-raised);
+  --glass-sheet-rail: var(--glass-sheen), var(--glass-glow), var(--glass-shade), var(--rail);
+  /* 浮层底：近实心（98%），只让背后的颜色透一点上来。
+     浮层不能靠「半透明 + 模糊」——透明窗口里 backdrop-filter 不出效果，背后的正文会清晰透出来打架（见 glass.css）。
+     95% 实测仍然能看见背后文字的淡影，98% 才干净。 */
+  --glass-sheet-float: var(--glass-sheen), var(--glass-glow), var(--glass-shade), color-mix(in srgb, var(--surface-solid) 98%, transparent);
+  /* 边缘光整组：组件只引这两个，不各写各的。 */
+  --glass-rim:
+    inset 0 1px 0 0 var(--glass-hi),
+    inset 1px 0 0 0 var(--glass-hi-side),
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 -1px 0 0 var(--glass-lo),
+    inset -1px 0 0 0 var(--glass-lo-side);
+  --glass-rim-hover:
+    inset 0 1px 0 0 var(--glass-hi),
+    inset 1px 0 0 0 var(--glass-hi-side),
+    inset 0 0 0 1px var(--glass-hi-side),
+    inset 0 -1px 0 0 var(--glass-lo),
+    inset -1px 0 0 0 var(--glass-lo-side);
+}
+:where([data-skin="glass"][data-theme="dark"]) {
+  /* 深色玻璃：高光压一档（白线在深底上本来就显眼），投影加深，否则半透明片会浮起来。 */
+  --glass-hi: rgba(255, 255, 255, 0.42);
+  --glass-hi-side: rgba(255, 255, 255, 0.2);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-lo: rgba(0, 0, 0, 0.48);
+  --glass-lo-side: rgba(0, 0, 0, 0.32);
+  --glass-glow: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0, rgba(255, 255, 255, 0.02) min(8px, 22%), rgba(255, 255, 255, 0) min(20px, 38%));
+  --glass-elev: 0 1px 2px 0 rgba(0, 0, 0, 0.34), 0 6px 16px -6px rgba(0, 0, 0, 0.36), 0 20px 44px -16px rgba(0, 0, 0, 0.58);
+  --glass-elev-hover: 0 1px 2px 0 rgba(0, 0, 0, 0.38), 0 10px 22px -8px rgba(0, 0, 0, 0.40), 0 24px 50px -16px rgba(0, 0, 0, 0.66);
+  --glass-rail: 0 1px 0 0 rgba(0, 0, 0, 0.28), 0 4px 0 0 rgba(0, 0, 0, 0.14);
+  --glass-sheen: linear-gradient(158deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.02) 30%, rgba(255, 255, 255, 0) 54%);
+  --glass-shade: linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0, rgba(255, 255, 255, 0.015) 2px, rgba(0, 0, 0, 0.26) 10px, rgba(0, 0, 0, 0) min(30px, 44%));
+}
+
+/* 浅色玻璃下的文字阶：面板透出的是高饱和壁纸，次级文字沿用墨色皮肤 #4a4a46 / #6e6e67
+   会在亮黄、亮粉区域掉到 3:1 左右。压暗两档但保留灰度层次；高对比与深色不在此列。 */
+:where([data-skin="glass"][data-theme="light"]:not([data-contrast="high"])) {
+  --text-2: #383834;
+  --text-3: #55554f;
+}
+
+/* 玻璃皮肤下的材质档：画布与面板一起打薄，材质之间仍然保持「越透越薄」的次序。
+
+   ── 画布的下限是怎么定的 ──
+   画布上压着整页标题、页签与说明，底色又不可控（窗口后面压着什么壁纸、什么窗口都算），所以画布不能无脑打到底。
+   真机实测：窗口后面压着一块深色窗口时，有效 alpha 52% 的画布最暗 1% 背景对 `--text` 只有 4.02:1；
+   提到 56%（亚克力档 base 60%）回到约 4.5:1。深色主题叠亮底要更厚一档，所以深色整体比浅色高 10 个点。
+   面板不受这条约束：它比画布亮得多，再透一档正文仍有 9:1 以上，所以面板比上一版更薄。
+   通透度滑块在 0–100 之间还能再收紧 4 个点。 */
+:where([data-skin="glass"][data-material="blur"]) {
+  --canvas-alpha: 52%; --rail-alpha: 50%; --surface-alpha: 42%; --raised-alpha: 60%;
+}
+:where([data-skin="glass"][data-material="acrylic"]) {
+  --canvas-alpha: 60%; --rail-alpha: 56%; --surface-alpha: 46%; --raised-alpha: 62%;
+}
+:where([data-skin="glass"][data-material="mica"]) {
+  --canvas-alpha: 68%; --rail-alpha: 66%; --surface-alpha: 54%; --raised-alpha: 70%;
+}
+:where([data-skin="glass"][data-material="mica-alt"]) {
+  --canvas-alpha: 78%; --rail-alpha: 76%; --surface-alpha: 62%; --raised-alpha: 74%;
+}
+/* 深色画布比浅色厚一档：深色底叠亮壁纸会被整体抬亮，同样的 alpha 下正文对比度更紧。 */
+:where([data-skin="glass"][data-theme="dark"][data-material="blur"]) {
+  --canvas-alpha: 62%; --rail-alpha: 54%; --surface-alpha: 52%; --raised-alpha: 72%;
+}
+:where([data-skin="glass"][data-theme="dark"][data-material="acrylic"]) {
+  --canvas-alpha: 70%; --rail-alpha: 60%; --surface-alpha: 56%; --raised-alpha: 76%;
+}
+:where([data-skin="glass"][data-theme="dark"][data-material="mica"]) {
+  --canvas-alpha: 76%; --rail-alpha: 70%; --surface-alpha: 66%; --raised-alpha: 82%;
+}
+:where([data-skin="glass"][data-theme="dark"][data-material="mica-alt"]) {
+  --canvas-alpha: 84%; --rail-alpha: 80%; --surface-alpha: 74%; --raised-alpha: 86%;
+}
+/* 纯色材质没有壁纸可透：面板留一点通透，让画布上的柔光层透出来，
+   否则玻璃皮肤在纯色下只剩一层看不见的白线，和墨色皮肤没区别。 */
+:where([data-skin="glass"][data-material="solid"]) {
+  --canvas-alpha: 100%; --rail-alpha: 90%; --surface-alpha: 88%; --raised-alpha: 92%;
+}
+/* 高对比：玻璃让位给可读性，面板收回近实心，只留边缘光。 */
+:where([data-skin="glass"][data-contrast="high"]) {
+  --canvas-alpha: 92%; --rail-alpha: 96%; --surface-alpha: 98%; --raised-alpha: 100%;
+}

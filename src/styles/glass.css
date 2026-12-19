@@ -1,0 +1,395 @@
+/*
+ * 液态玻璃皮肤（data-skin="glass"）。
+ *
+ * ── 玻璃感从哪来（按真机合成截图校准） ──
+ * 1. 壁纸那一层由原生材质提供：DWM 亚克力把窗口后面的桌面糊成一片柔和的色块。
+ *    这是玻璃感唯一的「模糊」来源——CSS 这边指望不上（见第 2 条）。
+ * 2. `backdrop-filter` 在这个透明窗口里**不出效果**：属性值是生效的（computed 就是 blur(40px)），
+ *    合成结果却没有模糊，浮层后面的正文清晰透出来。上一版给卡片与大面板挂过它，
+ *    去掉之后观感几乎不变——当时以为「背后只有画布底色，糊了等于没糊」，
+ *    真机复测才确认它压根没生效。所以玻璃皮肤的重点不是「给面板挂模糊」，而是：
+ *    - 把画布与面板打薄，让已经糊好的壁纸透出来（alpha 在 theme.css 的 L6，按材质给）；
+ *    - 给每块面板一套边缘光 + 顶部内发光 + 斜向光泽 + 抬起投影，让它读成「一片有厚度的玻璃」；
+ *    - 浮层一律近实心（见浮层那一节的说明）。
+ * 3. 画布上的柔光层（.ambient）在玻璃下更浓：面板是半透明的，需要一点颜色可透。
+ *
+ * ── 性能红线（实测，别再踩） ──
+ * - 静止态的投影与边缘光全部零模糊：模糊阴影在换页与胶囊展开时逐帧重算，
+ *   实测把胶囊最长帧从 17ms 抬到 116ms；柔和投影只留给悬停（一次只有一张卡在重算）；
+ * - 换页在途不写 `*` 后代选择器、不用 :has() 当触发条件；
+ * - 左列宽度不做过渡。
+ *
+ * ── 层序 ──
+ * 本文件在 global.css 之后引入，根级皮肤令牌在 theme.css 的 L6；这里只写组件级覆盖。
+ * 选择器一律写成 `:where([data-skin="glass"]) .组件`，与 global.css 的 `.组件` 同权重，
+ * 靠「后引入者胜」生效，不靠提高特异性去压；带状态的选择器（:hover / .active / .shimmer）
+ * 权重天然高过 global.css 的同名状态规则，仍然生效。
+ */
+
+/* ── 画布：玻璃皮肤下画布本身也要透，但保留可读地板 ─────────────────── */
+:where([data-skin="glass"]) .app {
+  background: var(--canvas);
+}
+
+/* ── 动态光影：柔光层加强并缓慢流动 ─────────────────────────────────
+   只动 transform 与 opacity（硬规则 5）；关闭动效时整体停住。
+   will-change 把三块大渐变各抬成一层合成层：没有它，scale 动画每帧都要重新光栅化整块渐变。 */
+:where([data-skin="glass"]) .ambient i { opacity: .8; will-change: transform, opacity; }
+:where([data-skin="glass"][data-theme="dark"]) .ambient i { opacity: .52; }
+:where([data-skin="glass"]) .ambient i:nth-child(1) { animation: glass-drift-a 22s var(--ease-in-out) infinite alternate; }
+:where([data-skin="glass"]) .ambient i:nth-child(2) { animation: glass-drift-b 28s var(--ease-in-out) infinite alternate; }
+:where([data-skin="glass"]) .ambient i:nth-child(3) { animation: glass-drift-a 34s var(--ease-in-out) infinite alternate-reverse; }
+@keyframes glass-drift-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-4%, 3%, 0) scale(1.12); }
+}
+@keyframes glass-drift-b {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(5%, -4%, 0) scale(1.08); }
+}
+/* 关闭动效时整体停住。
+   两个坑：
+   1. `[data-skin]` 在 <html> 上，`.app` 是它的后代——写成
+      `.app[data-motion="off"] :where([data-skin="glass"]) .ambient i` 时，后代组合子要求皮肤属性
+      位于 `.app` 与 `.ambient i` **之间**，而它在 `.app` 之外，规则永远匹配不上（实测 matches=false）。
+      正确写法是把皮肤条件放在最前面。
+   2. 只写 `[data-motion="off"]` 时与动画规则同为 (0,2,1)，要靠「后定义者胜」才生效，
+      文件顺序一变就静默失效；带上 `.app` 之后是 (0,4,1)，稳压动画规则。 */
+:where([data-skin="glass"]) .app[data-motion="off"] .ambient i { animation: none; }
+
+/* ── 玻璃片：通透底 + 两层渐变 + 边缘光 + 贴边投                                      影 ───────────────────
+   两档：
+   - 抬起片（卡片、面板）：外圈一条发丝暗线 + 两层零模糊贴边投影，把它从画布里抬出来。
+     半透明片没有轮廓就分不出层，这正是上一版「片和底糊成一片」的根因。
+   - 内嵌片（控件、面板里的卡片）：只要边缘光，投影叠在别的片上会显脏。
+
+   背景三层：斜向光泽、顶部内发光、通透底色——全是静态渐变与颜色，不新增伪元素、不占合成层。
+   box-shadow 里五层零模糊 inset 叠出「光从左上打下来」：顶边镜面、左边次高光、整圈细边、
+   底边与右边暗线。整组定义在 theme.css 的 --glass-rim，组件只引变量，不各写各的。
+
+   零模糊是硬要求：上一版给这里挂过一层 26px 模糊的内发光，胶囊展开收起时每帧重算，
+   最长帧从 17ms 抬到 116ms。柔和投影只留给悬停（一次只有一张卡在重算）。
+
+   卡片一律不挂 backdrop-filter：它背后只有画布底色，糊了等于没糊，还要每帧离屏采样。 */
+:where([data-skin="glass"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
+  .download-row, .empty-state, .library-summary
+) {
+  background: var(--glass-sheet);
+  box-shadow: var(--glass-elev), var(--glass-rim);
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+/* 输入区是抬起来的那一片：底色更实一档，光泽与边缘光照旧。 */
+:where([data-skin="glass"]) .composer {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--glass-elev), var(--glass-rim);
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+/* 加载骨架也是卡片，不能退回 --surface-soft：那样一屏四块空卡会把壁纸全放进来。 */
+:where([data-skin="glass"]) .model-card.shimmer {
+  background: var(--glass-sheet);
+  box-shadow: var(--glass-elev), var(--glass-rim);
+}
+
+/* 悬停：片体抬一档（底色更实一点）、边缘光加强、投影抬高。 */
+:where([data-skin="glass"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .download-row, .empty-state
+):hover {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--glass-elev-hover), var(--glass-rim-hover);
+}
+
+/* 概览条：整条是一片玻璃，里面的格子不再各自成片（否则一条里套三片，边缘光会打架）。
+   分隔线改由格子自己的内描边给——容器原来的 1px 缝是靠容器底色露出来的，容器变成玻璃后缝就没了。 */
+:where([data-skin="glass"]) :is(.summary-main, .summary-tile) {
+  background: transparent;
+  box-shadow: none;
+}
+:where([data-skin="glass"]) .summary-tile { box-shadow: inset 1px 0 0 var(--line); }
+
+/* ── 内嵌片：控件只要边缘光，不加投影 ───────────────────────────────── */
+:where([data-skin="glass"]) :is(
+  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right
+) {
+  background: var(--glass-sheet);
+  box-shadow: var(--glass-rim);
+}
+:where([data-skin="glass"]) .btn:hover:not(.primary):not(.ghost):not(.danger) {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--glass-rim-hover);
+}
+:where([data-skin="glass"]) .segmented button.active {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--shadow-sm), var(--glass-rim);
+}
+/* 聚焦环保留强调色，但玻璃边缘光不能被它顶掉：两者叠在一起。 */
+:where([data-skin="glass"]) :is(.search, .settings-search-wrap):focus-within {
+  box-shadow: var(--glass-rim), inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
+}
+/* 推荐档：保留强调色描边，再叠上玻璃边缘光。 */
+:where([data-skin="glass"]) .weight-option.recommended {
+  box-shadow: var(--glass-rim), inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+/* ── 胶囊导航：浮在画布上的第一层玻璃 ───────────────────────────────
+   它下面只有画布，没有内容可糊，所以不挂 backdrop-filter；高度靠投影交代。
+   投影用零模糊的阶梯版（--glass-rail）：胶囊展开收起要逐帧改宽度，模糊阴影会跟着每帧重算。 */
+:where([data-skin="glass"]) .capsule {
+  background: var(--glass-sheet-rail);
+  box-shadow: var(--glass-rail), var(--glass-rim);
+  border-radius: var(--radius-pill);
+}
+:where([data-skin="glass"]) .capsule.is-open { border-radius: var(--radius-lg); }
+/* 选中项在玻璃皮肤下是一只凸起的玻璃气泡：比导航项四周各放大 6px，接近填满胶囊宽度。
+   位移仍由 --nav-index 驱动，靠 top 的负偏移与加高后的高度把中心对准导航项；
+   胶囊展开时同一套规则自然拉成横向胶囊透镜。 */
+:where([data-skin="glass"]) .capsule-pill {
+  left: -6px; right: -6px; top: calc(var(--nav-index, 0) * (var(--nav-step) + var(--nav-gap)) - 6px); width: auto; height: calc(var(--nav-step) + 12px);
+  background: var(--glass-sheet);
+  box-shadow: var(--glass-elev), var(--glass-rim);
+}
+:where([data-skin="glass"]) .capsule-pill::before { content: none; }
+/* 设置页的一级 / 二级导航选中气泡与胶囊气泡同一层：底与边缘光交给玻璃片，几何仍由 JS 的 --pill-* 决定。 */
+:where([data-skin="glass"]) :is(.settings-tab-pill, .settings-page-pill) {
+  background: var(--glass-sheet);
+  box-shadow: var(--glass-elev), var(--glass-rim);
+}
+
+/* ── 浮层：盖在内容之上，但这里不能靠「半透明 + 模糊」 ─────────────────
+   真机实测（透明窗口）：`backdrop-filter` 的属性值是生效的（computed 就是 blur(40px)），
+   合成结果却没有模糊——浮层后面的正文清晰地透出来，两层文字直接打架。
+   另有一条独立的坑：默认的 CSS 压缩器会把标准 `backdrop-filter` 改写成只剩
+   `-webkit-backdrop-filter`，WebView2 不认前缀，这条属性在产物里等于没有
+   （vite.config.ts 已改成 esbuild 压缩，两条都保留）。
+   两条路都不通，所以浮层一律近实心：只留一点通透让背后的颜色透上来，
+   靠边缘光、圆角与投影读成「一片厚玻璃」。 */
+:where([data-skin="glass"]) :is(
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+) {
+  background: var(--glass-sheet-float);
+  box-shadow: var(--shadow-md), var(--glass-rim);
+  border-radius: var(--radius-lg);
+}
+:where([data-skin="glass"]) .toast { border-radius: var(--radius-pill); }
+/* 会话行菜单是窄浮层：别套浮层通用的 20px 大圆角，跟 4px 内边距 + 行圆角同心收成「内圆角 + 内边距」。
+   悬停也改成半透明着色，不再用一块近实心的底盖住玻璃画布。 */
+:where([data-skin="glass"]) .session-menu { border-radius: calc(var(--radius-xs) + var(--sp-2)); }
+:where([data-skin="glass"]) .session-menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+:where([data-skin="glass"]) .session-menu button.danger:hover { background: color-mix(in srgb, var(--danger) 11%, transparent); }
+/* 标签气泡也是浮层：收起态的胶囊导航靠它出标签，盖在正文之上。 */
+:where([data-skin="glass"]) :is(.nav-item, .has-tip) > .tip,
+:where([data-skin="glass"]) .tip-bubble {
+  background: var(--glass-sheet-float);
+  box-shadow: var(--shadow-md), var(--glass-rim);
+}
+
+/* ── 圆角过渡：整体抬一档，浮层再抬一档 ───────────────────────────────
+   不用 calc 缩放（会出半像素），直接给整数。 */
+:where([data-skin="glass"]) {
+  --radius-xs: 8px;
+  --radius-sm: 14px;
+  --radius: 20px;
+  --radius-lg: 28px;
+}
+:where([data-skin="glass"][data-radius="sharp"]) {
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+}
+:where([data-skin="glass"][data-radius="round"]) {
+  --radius-xs: 10px;
+  --radius-sm: 18px;
+  --radius: 26px;
+  --radius-lg: 36px;
+}
+
+/* ── 连续圆角（G2） ─────────────────────────────────────────────────
+   HyperOS / iOS 的玻璃用连续圆角（肩部三次贝塞尔接一段缩放圆弧，曲率连续），不是 CSS `border-radius`
+   的四分之一圆弧——圆弧在起点处曲率突变，带边缘光的材质上一眼就能看出「圆角是贴上去的」。
+   `corner-shape: squircle` 是 Chromium 139+ 的能力，用 `@supports` 包住，不支持时退回普通圆角。
+   胶囊也吃这一条：连续胶囊的端头比半圆略方，和 softglass 的 `ContinuousCapsule` 是一路的。
+
+   **只给大面板与浮层，不给列表卡片与控件**：squircle 让每个圆角都变成贝塞尔路径，
+   卡片每张要画 5 层投影 + 裁剪，59 张卡时换页超过 25ms 的帧从 1 次涨到 6 次（实测），
+   胶囊最长帧从 16.9ms 抬到 18.5ms。大面板一页只有几块，圆角半径也更大（28px vs 20px），
+   收益明显、代价可以忽略；20px 半径的卡片上两种圆角肉眼几乎分不出。 */
+@supports (corner-shape: squircle) {
+  :where([data-skin="glass"]) :is(
+    .capsule, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs, .workspace-panel,
+    .side-card, .settings-card, .inspector-card, .weight-picker, .empty-state, .library-summary, .composer,
+    .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+  ) {
+    corner-shape: squircle;
+  }
+}
+
+/* ── 关闭动效：玻璃片自己的过渡也停掉 ───────────────────────────────── */
+:where([data-skin="glass"]) .app[data-motion="off"] :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
+  .download-row, .empty-state, .library-summary, .composer,
+  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right,
+  .settings-tab-pill, .settings-page-pill
+) {
+  transition: none;
+}
+
+/* ── 高对比：玻璃让位给可读性 ─────────────────────────────────────────
+   面板 alpha 已在 theme.css 的 L6 收回近实心；这里去掉投影与边缘光，只留一条描边。 */
+:where([data-skin="glass"][data-contrast="high"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
+  .download-row, .empty-state, .library-summary, .composer, .capsule,
+  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right,
+  .settings-tab-pill, .settings-page-pill,
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+) {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:where([data-skin="glass"][data-contrast="high"]) :is(.nav-item, .has-tip) > .tip {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* ── 中文适配：玻璃的高光与边缘光不参与文字排版，但字距与行高沿用墨色皮肤的规则。
+   玻璃面板更透，中文小字（10–12px）的笔画在亮壁纸上更容易糊，这里把元信息再压暗一档。 ── */
+:where([data-skin="glass"]) :is(.meta-label, .model-fit-label, .hw-label, .settings-block-hint, .setting-desc) {
+  color: var(--text-2);
+}
+
+/* ══ 着色器玻璃（data-glass="shader"） ═══════════════════════════════════
+   真实背景由原生 DWM 亚克力提供：窗口后面压着什么（其他应用或桌面）就模糊染色后透出什么；
+   `ui/src/glass/` 的 WebGL2 着色器只画玻璃本身——很薄的透明膜、倒角厚度、细棱线、高光与克制色散，
+   画在面板自己的一块 2D 画布上（`glass-canvas`，z-index:-1 垫在内容之下）。CSS 这边只留
+   「把片从画布里抬出来」的外投影——内描边、光泽层、边缘光全部撤掉，否则会和着色器画的那一份叠两次。
+
+   `isolation: isolate` 是必须的：画布靠 z-index:-1 落到面板内容之下，没有独立层叠上下文时
+   它会掉到面板外面去（跑到祖先的背景后面）。
+
+   inset 阴影在层叠顺序里属于「元素自己的背景层」，会被 z-index:-1 的画布盖住——所以聚焦环、
+   推荐档描边、高对比描边一律改成外圈（`0 0 0 1px`），否则它们会整条消失。 */
+/* 非纯色、非高对比时画布只铺一层极薄的白纱（12%），颜色交给 DWM 亚克力：
+   完全不铺底时标题与说明直接压在鲜艳壁纸上，12px 灰字读不清；52–78% 又会把壁纸糊成乳白。
+   beta.13 用 20% + 亚克力 alpha 84 实测仍偏粉白，这一版把两层一起打薄：纱 12%，亚克力 60，
+   通透度 0% 档下有效白纱约 29%（beta.13 为 42%），颜色更接近壁纸本色、正文仍稳。 */
+:where([data-skin="glass"][data-glass="shader"]:not([data-material="solid"]):not([data-contrast="high"])) .app {
+  background: color-mix(in srgb, var(--canvas-solid) 12%, transparent);
+}
+:where([data-skin="glass"][data-glass="shader"]) .glass-canvas {
+  position: absolute; left: 0; top: 0; z-index: -1;
+  pointer-events: none; display: block;
+}
+
+/* 抬起片：只留外投影。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
+  .download-row, .empty-state, .library-summary, .composer
+) {
+  background: transparent;
+  box-shadow: var(--glass-elev);
+  isolation: isolate;
+}
+/* 胶囊导航：投影必须是零模糊的（展开收起时宽度逐帧在变）。 */
+:where([data-skin="glass"][data-glass="shader"]) .capsule {
+  background: transparent;
+  box-shadow: var(--glass-rail);
+  isolation: isolate;
+}
+/* 选中气泡：自己的玻璃画布画透镜本体（强折射 + 色散 + 镜面边光），CSS 只留一圈外投影。 */
+:where([data-skin="glass"][data-glass="shader"]) .capsule-pill,
+:where([data-skin="glass"][data-glass="shader"]) :is(.settings-tab-pill, .settings-page-pill) {
+  background: transparent;
+  box-shadow: var(--glass-elev);
+  isolation: isolate;
+}
+/* 行菜单是悬浮上下文菜单，留一层软投影把它从背后的列表与页面边缘托起来；玻璃本体仍由着色器画。 */
+:where([data-skin="glass"][data-glass="shader"]) .session-menu {
+  background: transparent;
+  box-shadow: var(--glass-elev);
+  isolation: isolate;
+}
+/* 内嵌控件与浮层：只要玻璃本身，投影叠在别的片上会显脏。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(
+  .search, .settings-search-wrap, .segmented, .weight-option, .toolbar-right,
+  .btn:not(.primary):not(.ghost):not(.danger),
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu
+) {
+  background: transparent;
+  box-shadow: none;
+  isolation: isolate;
+}
+/* 悬停只抬投影：底色由着色器画，CSS 这边改不动。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .download-row, .empty-state
+):hover {
+  background: transparent;
+  box-shadow: var(--glass-elev-hover);
+}
+:where([data-skin="glass"][data-glass="shader"]) .btn:not(.primary):not(.ghost):not(.danger):hover {
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--glass-edge);
+}
+/* 加载骨架也是卡片，底色仍归着色器。 */
+:where([data-skin="glass"][data-glass="shader"]) .model-card.shimmer {
+  background: transparent;
+  box-shadow: var(--glass-elev);
+}
+/* 概览条整条是一片玻璃：里面的格子本来就不各自成片，这里只是别让它们再压一层底。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(.summary-main, .summary-tile) {
+  background: transparent;
+}
+
+/* 着色器画的 G2 圆角比 CSS 的四分之一圆弧在肩部更「方」，最多外探 1px 左右；
+   面板一旦 overflow:hidden，画布就会被 CSS 的圆角切掉，边缘光在肩部被削平。
+   卡片右上角那团强调色光晕（.model-card::after）原本靠 overflow:hidden 裁在卡内，
+   这里直接撤掉——玻璃的光泽由着色器给。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(.model-card, .library-summary) {
+  overflow: visible;
+}
+:where([data-skin="glass"][data-glass="shader"]) .model-card::after { content: none; }
+
+/* 聚焦环 / 推荐档描边 / 高对比描边：inset 会被画布盖住，改外圈。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(.search, .settings-search-wrap):focus-within {
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
+}
+:where([data-skin="glass"][data-glass="shader"]) .weight-option.recommended {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+:where([data-skin="glass"][data-glass="shader"]) .segmented button.active {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+}
+:where([data-skin="glass"][data-glass="shader"][data-contrast="high"]) :is(
+  .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
+  .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
+  .download-row, .empty-state, .library-summary, .composer, .capsule,
+  .search, .settings-search-wrap, .segmented, .weight-option, .toolbar-right,
+  .settings-tab-pill, .settings-page-pill,
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+) {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* 标签气泡：`.tip` 是真实元素（见 CapsuleNav），`.tip-bubble` 是 TipLayer 挂在 body 上的那一个，
+   两者都吃着色器玻璃。它们自带层叠上下文（z-index + position），画布的 z-index:-1 落得进去。 */
+:where([data-skin="glass"][data-glass="shader"]) :is(.nav-item, .has-tip) > .tip,
+:where([data-skin="glass"][data-glass="shader"]) .tip-bubble {
+  background: transparent;
+  box-shadow: var(--shadow-md);
+}
+:where([data-skin="glass"][data-glass="shader"][data-contrast="high"]) :is(.nav-item, .has-tip) > .tip,
+:where([data-skin="glass"][data-glass="shader"][data-contrast="high"]) .tip-bubble {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+/* 玻璃肤下页面不再横向滚动：提示气泡、画布等绝对定位元素偶尔把页面 scrollWidth 撑宽，
+   底部就会多出一条跟内容无关的横向滚动条；页面本身没有横向手势，直接裁掉。 */
+:where([data-skin="glass"]) .shot-body { overflow-x: hidden; }

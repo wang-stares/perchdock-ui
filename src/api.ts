@@ -1,4 +1,4 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
 
@@ -78,9 +78,10 @@ export const api = {
   hardware: () => request<HardwareProfile>('/api/hardware'),
   recommend: () => request<Recommendation[]>('/api/library/recommend'),
   refine: () => request<Recommendation[]>('/api/library/refine', { method: 'POST' }),
-  search: (query: string, page = 1, pageSize = 24) =>
-    request<{ models: CatalogModel[]; warning: string }>(`/api/library/search?query=${encodeURIComponent(query)}&page=${page}&pageSize=${pageSize}`),
+  search: (query: string, page = 1, pageSize = 24, grouping: 'merged' | 'split' = 'merged') =>
+    request<{ models: CatalogModel[]; warning: string }>(`/api/library/search?query=${encodeURIComponent(query)}&page=${page}&pageSize=${pageSize}&grouping=${grouping}`),
   variants: (key: string) => request<CatalogModel>('/api/library/variants', { method: 'POST', body: JSON.stringify({ key }) }),
+  weights: (key: string) => request<ModelWeightPlan>(`/api/library/weights?key=${encodeURIComponent(key)}`),
   downloads: () => request<DownloadJob[]>('/api/downloads'),
   startDownload: (key: string, fileName: string) =>
     request<DownloadJob>('/api/downloads', { method: 'POST', body: JSON.stringify({ key, fileName }) }),

@@ -21,23 +21,25 @@ export type LaunchPhase = 'connect' | 'probe' | 'ready' | 'error'
  * 轻晃用 `translateY/rotate`，都不碰 `width`，所以不会触发重绘或重排，刷新率跟显示器走。
  *
  * 时间线（毫秒，从挂载算起），与 launch.css 里的动画延迟一一对应：
- * 0.00s 底色与柔光 → 0.10s 码头桩与水线 → 0.25s 船滑入停靠
- * → 0.55s / 0.68s「栖」「坞」自遮罩下浮起 → 1.05s 进度线与阶段文案 → 1.30s 起船随波轻晃
+ * 0.00s 底色与柔光 → 0.08s 码头桩与水线 → 0.18s 船滑入停靠
+ * → 0.40s / 0.50s「栖」「坞」自遮罩下浮起 → 0.78s 进度线与阶段文案 → 0.90s 起船随波轻晃
  *
- * 入场走完（1.4s）之前不允许收场，满 2.6s 且内核就绪后再停 0.5s 展示「准备完成」，
- * 最后 0.56s 收场。冷启动 sidecar 慢时继续按真实进度等待，不提前收场。
+ * 入场走完（1.25s）之前不允许收场，满 2.0s 且内核就绪后再停 0.38s 展示「准备完成」，
+ * 最后 0.38s 收场。冷启动 sidecar 慢时继续按真实进度等待，不提前收场。
  *
  * 启动页不跟随系统的「减少动态效果」压成 0.6 秒：很多 Windows（尤其云桌面）
  * 为了性能关掉了客户端动画，WebView 会报 prefers-reduced-motion，启动页就会
  * 一闪而过。这里固定播完整入场，同时保留「跳过启动动画」和 Esc 给不想看的人。
  */
-const INTRO_MS = 1400
-const MIN_VISIBLE_MS = 2600
-const READY_HOLD_MS = 500
-const EXIT_MS = 560
-const QUICK_MIN_VISIBLE_MS = 800
+/* 这几个数与 launch.css 的入场时间线绑死：入场最后一个字在 1.2s 落定，INTRO_MS 跟着它收；
+   EXIT_MS 不能小于 CSS 退场的 .38s，否则动画没播完就被卸载；READY_HOLD_MS 要盖住靠岸那一下的 .34s。 */
+const INTRO_MS = 1250
+const MIN_VISIBLE_MS = 2000
+const READY_HOLD_MS = 380
+const EXIT_MS = 380
+const QUICK_MIN_VISIBLE_MS = 500
 const QUICK_READY_HOLD_MS = 120
-const QUICK_EXIT_MS = 220
+const QUICK_EXIT_MS = 160
 
 const STAGES: Record<LaunchPhase, { percent: number; label: string }> = {
   connect: { percent: 22, label: '正在连接本机内核' },
@@ -192,7 +194,7 @@ export function SplashScreen({ phase, error, quick = false, onRetry, onDone }: {
 
         {isError && (
           <div className="launch-error" role="alert">
-            <p title={error}>{detail}</p>
+            <p data-tip={error}>{detail}</p>
             <button ref={retryRef} className="btn primary" onClick={onRetry}>
               <RefreshCw />
               重新连接

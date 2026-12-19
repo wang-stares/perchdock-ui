@@ -105,7 +105,7 @@ function TraceStep({ row, open, onToggle, diff, copied, onCopy }: {
           onClick={onToggle}
         >
           <span className="work-name">{label}</span>
-          {row.target && <span className="work-target" title={row.target}>{row.target}</span>}
+          {row.target && <span className="work-target" data-tip={row.target}>{row.target}</span>}
           {counts && (counts.added ?? 0) > 0 && <span className="work-add">+{counts.added}</span>}
           {counts && (counts.removed ?? 0) > 0 && <span className="work-del">−{counts.removed}</span>}
           {statusWords[row.status] && <span className={`work-state ${row.status}`}>{statusWords[row.status]}</span>}
@@ -116,8 +116,8 @@ function TraceStep({ row, open, onToggle, diff, copied, onCopy }: {
             <div>
               {row.path && (
                 <div className="work-card-head">
-                  <span className="work-card-path" title={row.path}>{row.path}</span>
-                  <button type="button" className="work-card-btn" title="复制路径" aria-label="复制路径" onClick={() => onCopy(row.path as string)}>
+                  <span className="work-card-path" data-tip={row.path}>{row.path}</span>
+                  <button type="button" className="work-card-btn" data-tip="复制路径" aria-label="复制路径" onClick={() => onCopy(row.path as string)}>
                     {copied ? <Check size={13} /> : <Copy size={13} />}
                   </button>
                 </div>

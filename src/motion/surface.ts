@@ -14,9 +14,10 @@ export interface SurfaceSpec {
 
 export const LIFT = 'translateY(var(--lift))'
 
-const OPEN_MS = 150
-const CLOSE_MS = 110
-const EASE = 'cubic-bezier(.2, .8, .2, 1)'
+const OPEN_MS = 130
+const CLOSE_MS = 95
+const EASE = 'cubic-bezier(.16, 1, .3, 1)'
+const EASE_CLOSE = 'cubic-bezier(.5, 0, .75, .2)'
 
 const anims = new WeakMap<HTMLElement, Animation>()
 const live = new Map<Animation, { el: HTMLElement; open: boolean; from: string }>()
@@ -57,7 +58,7 @@ export function surface(el: HTMLElement | null, open: boolean, from: string, rat
 
   const anim = el.animate(frames, {
     duration: (open ? OPEN_MS : CLOSE_MS) * ratio,
-    easing: EASE,
+    easing: open ? EASE : EASE_CLOSE,
     fill: 'both',
   })
   anims.set(el, anim)

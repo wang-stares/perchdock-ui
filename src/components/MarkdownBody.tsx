@@ -92,9 +92,9 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   return (
     <div className="md-code">
       <div className="md-code-head">
-        <span className="md-code-lang">{label}</span>
+        <span className="md-code-lang" lang="en">{label}</span>
         <button type="button" className={`md-code-copy ${copied ? 'copied' : ''}`} onClick={() => void onCopy()}
-          aria-label={copied ? '已复制代码' : '复制代码'} title={copied ? '已复制' : '复制代码'}>
+          aria-label={copied ? '已复制代码' : '复制代码'} data-tip={copied ? '已复制' : '复制代码'}>
           {copied ? <Check /> : <Copy />}
           <span>{copied ? '已复制' : '复制'}</span>
         </button>
@@ -108,7 +108,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 const components: Components = {
   // 不把远程图片直接加载进来：消息里一个 Markdown 图片就会向第三方发请求，和本机优先相冲。
-  img: ({ alt }) => <span className="md-image-blocked" title="为避免联网追踪，对话里的图片不自动加载">图片{alt ? `：${alt}` : '未加载'}</span>,
+  img: ({ alt }) => <span className="md-image-blocked" data-tip="为避免联网追踪，对话里的图片不自动加载">图片{alt ? `：${alt}` : '未加载'}</span>,
   a: ({ href, children }) => {
     const safe = href && /^(https?:|mailto:)/i.test(href)
     return safe

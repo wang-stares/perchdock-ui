@@ -2,8 +2,8 @@
  * 换页：只换内容，不搬舞台。
  *
  * `fade` 档：旧页当场卸载，新页的内容做一次很短的上浮 + 淡入（见 global.css 的 `.page-enter`）。
- * `oneshot` 档：以点击元素为原点做 morph——新页先按点击元素缩成一张小页，可见窗口从
- * 点击矩形展开到整个取景框；返回时窗口收回点击矩形。取景框、卡片底板、侧栏与标题栏一律不动。
+ * `oneshot` 档：新页从被点的胶囊入口那个方向长出来（位移 + 轻微缩放 + 淡入），旧页同时后退一档并淡出；
+ * 返回时当前页沿原路缩回去，下层那一页接住。取景框、导航与标题栏一律不动。
  */
 import { useCallback, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useMotionEnabled } from './surface'
@@ -174,8 +174,8 @@ export function LayeredStage({ layerKey, dir, mode, instant = false, origin = nu
       {visible.map((layer, index) => {
         const current = index === visible.length - 1
         return (
-          <div className="shot-page" key={layer.key} inert={current ? undefined : true} aria-hidden={current ? undefined : true}>
-            <div className={`shot-body ${shot ? '' : enterClass}`.trim()} key={layer.key}>
+          <div className="shot-page" data-page={layer.key.split('#')[0]} key={layer.key} inert={current ? undefined : true} aria-hidden={current ? undefined : true}>
+            <div className={`shot-body ${shot ? '' : enterClass} ${layer.key.split('#')[0] === 'settings' ? 'is-settings' : ''}`.trim()} key={layer.key}>
               {current ? children : layer.node}
             </div>
           </div>

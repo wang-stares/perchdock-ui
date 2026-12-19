@@ -1,13 +1,16 @@
 /**
  * 外观预设与导入导出：只覆盖外观相关的字段，不碰下载、推理、Agent、日志这些无关设置。
  * 预设是「一整套外观」的完整取值，套用后外观区每一项都回到确定状态，不留半套旧值。
+ *
+ * 明暗模式（theme / themeLightAt / themeDarkAt）**不在**外观字段里：它回答的是
+ * 「现在用浅色还是深色」，和「界面长什么样」是两件事。早期版本把 theme 一起塞进预设，
+ * 用户固定深色时点一下「宣纸」，主题就被悄悄改回「跟随系统」——这是切换逻辑的缺陷，不是设计。
  */
 import type { AppSettings } from '../types'
 
 /** 外观字段白名单：导出只写这些，导入也只认这些。 */
 export const appearanceKeys = [
-  'theme', 'themeLightAt', 'themeDarkAt',
-  'tint', 'tintSeed', 'tintStrength',
+  'skin', 'tint', 'tintSeed', 'tintStrength',
   'material', 'materialDepth',
   'cornerRadius', 'density', 'uiFontSize',
   'contrast', 'codeTheme',
@@ -26,10 +29,9 @@ export interface AppearancePreset {
 
 /** 各枚举字段的合法取值；导入时逐项校验，认不出的值整份拒绝，不猜。 */
 const enums: { [K in AppearanceKey]?: readonly string[] } = {
-  theme: ['system', 'light', 'dark', 'scheduled'],
-  tint: ['neutral', 'sand', 'mist', 'celadon', 'plum', 'custom'],
+  skin: ['ink', 'glass'],
+  tint: ['ink', 'paper', 'jade', 'dusk', 'ember', 'custom'],
   material: ['solid', 'mica', 'mica-alt', 'acrylic', 'blur'],
-  materialDepth: ['clear', 'standard', 'thick'],
   cornerRadius: ['sharp', 'standard', 'round'],
   density: ['compact', 'standard', 'comfortable'],
   uiFontSize: ['small', 'standard', 'large'],
@@ -38,25 +40,22 @@ const enums: { [K in AppearanceKey]?: readonly string[] } = {
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** 出厂外观：预设与「恢复默认外观」都以它为基准。 */
 export const defaultAppearance: AppearancePatch = {
-  theme: 'system',
-  themeLightAt: '07:00',
-  themeDarkAt: '19:00',
-  tint: 'neutral',
-  tintSeed: '#6f8fb3',
-  tintStrength: 42,
+  skin: 'ink',
+  tint: 'ink',
+  tintSeed: '#8a7fb0',
+  tintStrength: 40,
   material: 'acrylic',
-  materialDepth: 'standard',
+  materialDepth: 50,
   cornerRadius: 'standard',
   density: 'standard',
   uiFontSize: 'standard',
   contrast: 'standard',
   codeTheme: 'follow',
-  accent: '#3482ff',
-  accentDark: '#277af7',
+  accent: '#2e6bff',
+  accentDark: '#4d86ff',
   accentSplit: false,
 }
 
@@ -65,18 +64,21 @@ function preset(id: string, name: string, description: string, patch: Partial<Ap
 }
 
 export const appearancePresets: AppearancePreset[] = [
-  preset('default', '默认', 'Miuix 蓝 + 中性色板 + 亚克力标准通透，出厂观感。', {}),
-  preset('warm', '暖砂', '暖色底 + 琥珀强调色 + 云母，长时间读文档不刺眼。', {
-    tint: 'sand', material: 'mica', accent: '#c47a12', accentDark: '#c47a12',
+  preset('default', '墨', '墨色中性阶 + 靛蓝强调 + 亚克力标准通透，出厂观感。', {}),
+  preset('paper', '宣纸', '暖调纸色底 + 琥珀强调 + 云母，长时间读文档不刺眼。', {
+    tint: 'paper', material: 'mica', accent: '#b9760f', accentDark: '#b9760f',
   }),
-  preset('mist', '冷雾', '冷色底 + 深蓝强调色 + 云母 Alt，壁纸纹理更明显。', {
-    tint: 'mist', material: 'mica-alt', accent: '#277af7', accentDark: '#277af7',
+  preset('jade', '青玉', '冷调青绿底 + 松绿强调 + 云母 Alt，壁纸纹理更明显。', {
+    tint: 'jade', material: 'mica-alt', accent: '#2b8a5c', accentDark: '#2b8a5c',
   }),
   preset('contrast', '石墨高对比', '纯色材质 + 高对比 + 直角 + 紧凑，强光下最清楚。', {
-    material: 'solid', contrast: 'high', cornerRadius: 'sharp', density: 'compact', accent: '#5b6472', accentDark: '#5b6472',
+    material: 'solid', contrast: 'high', cornerRadius: 'sharp', density: 'compact', accent: '#5a5f6b', accentDark: '#5a5f6b',
   }),
-  preset('soft', '圆润宽松', '经典模糊 + 圆润圆角 + 宽松密度 + 大字号，偏休闲。', {
-    material: 'blur', cornerRadius: 'round', density: 'comfortable', uiFontSize: 'large', accent: '#7a5cff', accentDark: '#7a5cff',
+  preset('soft', '暮色宽松', '经典模糊 + 圆润圆角 + 宽松密度 + 大字号，偏休闲。', {
+    tint: 'dusk', material: 'blur', materialDepth: 25, cornerRadius: 'round', density: 'comfortable', uiFontSize: 'large', accent: '#7a55e0', accentDark: '#7a55e0',
+  }),
+  preset('glass', '液态玻璃', 'iOS 27 风格：毛玻璃模糊 + 半透明层叠 + 动态光影 + 连续圆角。', {
+    skin: 'glass', material: 'acrylic', materialDepth: 40, cornerRadius: 'round', density: 'comfortable',
   }),
 ]
 
@@ -128,7 +130,10 @@ export function parseAppearance(text: string): ParseResult {
   const patch = {} as Record<string, unknown>
   for (const key of appearanceKeys) {
     const value = (source as Record<string, unknown>)[key]
+    // skin 是后加的维度：1 版导出包里没有这一项，缺它就按出厂的墨色皮肤算，不整份拒绝。
+    if (value === undefined && key === 'skin') { patch[key] = 'ink'; continue }
     if (value === undefined) return { ok: false, error: `缺少字段：${key}` }
+    let normalized = value
     const allowed = enums[key]
     if (allowed) {
       if (typeof value !== 'string' || !allowed.includes(value)) {
@@ -136,8 +141,15 @@ export function parseAppearance(text: string): ParseResult {
       }
     } else if (key === 'tintSeed' || key === 'accent' || key === 'accentDark') {
       if (typeof value !== 'string' || !HEX.test(value)) return { ok: false, error: `字段 ${key} 不是 #RRGGBB` }
-    } else if (key === 'themeLightAt' || key === 'themeDarkAt') {
-      if (typeof value !== 'string' || !CLOCK.test(value)) return { ok: false, error: `字段 ${key} 不是 HH:mm` }
+    } else if (key === 'materialDepth') {
+      // 兼容 1 版导出包里的三档文本，读进来统一成 0–100。
+      if (typeof value === 'string') {
+        const legacy: Record<string, number> = { clear: 20, standard: 50, thick: 80 }
+        normalized = legacy[value.trim().toLowerCase()]
+      }
+      if (typeof normalized !== 'number' || !Number.isInteger(normalized) || normalized < 0 || normalized > 100) {
+        return { ok: false, error: '字段 materialDepth 必须是 0–100 的整数' }
+      }
     } else if (key === 'tintStrength') {
       if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100) {
         return { ok: false, error: '字段 tintStrength 必须是 0–100 的整数' }
@@ -145,7 +157,7 @@ export function parseAppearance(text: string): ParseResult {
     } else if (key === 'accentSplit') {
       if (typeof value !== 'boolean') return { ok: false, error: '字段 accentSplit 必须是布尔值' }
     }
-    patch[key] = value
+    patch[key] = normalized
   }
   return { ok: true, patch: patch as AppearancePatch }
 }

@@ -245,7 +245,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
         <>
           <div className="ws-bar">
             {trail.length > 0 && <button className="btn ghost icon sm" onClick={() => void upOneLevel()} aria-label="上一层"><ChevronLeft /></button>}
-            <span className="ws-path" title={info?.root}>{path || '工作目录'}</span>
+            <span className="ws-path" data-tip={info?.root}>{path || '工作目录'}</span>
             <span className="grow" />
             <button className="btn ghost icon sm" onClick={() => void loadTree(path)} aria-label="刷新"><RefreshCw /></button>
           </div>
@@ -266,7 +266,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
             {!info?.exists && <div className="ws-empty">工作目录还不存在。agent 第一次写文件时会建起来。</div>}
             {info?.exists && !shown.length && !loading && <div className="ws-empty">这一层没有可显示的文件（噪音目录如 node_modules、.git 会跳过）。</div>}
             {shown.map(entry => (
-              <button key={entry.relativePath} className="ws-row" onClick={() => void open(entry)} title={entry.relativePath}>
+              <button key={entry.relativePath} className="ws-row" onClick={() => void open(entry)} data-tip={entry.relativePath}>
                 {entry.isDirectory ? <FolderClosed /> : entry.name.match(/\.(png|jpe?g|gif|webp|bmp|svg|ico)$/i) ? <ImageIcon /> : <FileIcon />}
                 <span className="ws-name">{entry.name}</span>
                 <span className="ws-size">{entry.isDirectory ? `${entry.children < 0 ? '?' : entry.children} 项` : sizeLabel(entry.size)}</span>
@@ -282,7 +282,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
           {file && (
             <>
               <div className="ws-preview-head">
-                <span className="ws-path" title={file.relativePath}>{file.relativePath}</span>
+                <span className="ws-path" data-tip={file.relativePath}>{file.relativePath}</span>
                 <span className="chip">{kindLabel(file.kindKey)}</span>
                 <span className="grow" />
                 <span className="ws-size">{sizeLabel(file.size)}</span>
@@ -316,7 +316,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
           {goal && (
             <div className="ws-goal">
               <div className="ws-meta">目标（{goal.stateLabel}）</div>
-              <div className="ws-name" title={goal.objective}>{goal.objective}</div>
+              <div className="ws-name" data-tip={goal.objective}>{goal.objective}</div>
               <div className="ws-meta">
                 轮次 {goal.turns.used}{goal.turns.limit ? `/${goal.turns.limit}` : ''}
                 {' '}· 时间 {goal.minutesUsed}{goal.wallClock.limit ? `/${goal.wallClock.limit}` : ''} 分
@@ -336,9 +336,9 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
           {live?.running.length ? live.running.map(item => (
             <div className="ws-row static" key={item.id}>
               <Bot />
-              <span className="ws-name" title={item.objective}>{item.label || item.agent}</span>
+              <span className="ws-name" data-tip={item.objective}>{item.label || item.agent}</span>
               <span className="chip accent">进行中 {item.secondsRunning} 秒</span>
-              <button className="btn ghost icon sm" onClick={() => void stop(item.id)} aria-label="停掉这个子任务" title={`停掉 ${item.id}`}> <Square /></button>
+              <button className="btn ghost icon sm" onClick={() => void stop(item.id)} aria-label="停掉这个子任务" data-tip={`停掉 ${item.id}`}> <Square /></button>
             </div>
           )) : null}
 
@@ -352,7 +352,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
               {tasks.map(item => (
                 <div className="ws-row static" key={`${item.taskId}-${item.phase}`}>
                   <FileIcon />
-                  <span className="ws-name" title={item.detail}>{item.label || item.taskId}</span>
+                  <span className="ws-name" data-tip={item.detail}>{item.label || item.taskId}</span>
                   <span className={`chip ${item.status === 'completed' ? 'success' : item.status === 'cancelled' || item.status === 'rejected' ? 'danger' : item.status === 'running' ? 'accent' : 'warn'}`}>
                     {subtaskLabel(item.status)}
                   </span>
@@ -389,9 +389,9 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
           {page && !page.error && (
             <>
               <div className="ws-preview-head">
-                <span className="ws-path" title={page.url}>{page.title || page.url}</span>
+                <span className="ws-path" data-tip={page.url}>{page.title || page.url}</span>
                 <span className="grow" />
-                <button className="btn ghost icon sm" title="复制地址" onClick={() => { void navigator.clipboard?.writeText(page.url); toast('地址已复制') }}><ExternalLink /></button>
+                <button className="btn ghost icon sm" aria-label="复制地址" data-tip="复制地址" onClick={() => { void navigator.clipboard?.writeText(page.url); toast('地址已复制') }}><ExternalLink /></button>
               </div>
               <div className="ws-meta">{page.note}</div>
               <pre className="ws-text">{page.text}</pre>
@@ -399,7 +399,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
                 <div className="ws-links">
                   <div className="ws-meta">链接 {page.links.length} 条（点了不在这个窗口里导航，只复制地址）</div>
                   {page.links.map(link => (
-                    <button className="ws-row" key={link.index} onClick={() => { void navigator.clipboard?.writeText(link.href); toast('已复制链接地址') }} title={link.href}>
+                    <button className="ws-row" key={link.index} onClick={() => { void navigator.clipboard?.writeText(link.href); toast('已复制链接地址') }} data-tip={link.href}>
                       <span className="ws-size">{link.index}</span>
                       <span className="ws-name">{link.text}</span>
                       <span className={`chip ${link.external ? 'warn' : ''}`}>{link.external ? '外链' : '站内'}</span>
@@ -423,7 +423,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
           {!changes.length && !loading && <div className="ws-empty">还没有改动记录。数据来自检查点与工具审计，不另记一本账。</div>}
           {changes.map(item => (
             <div key={`${item.relativePath}-${item.at}`}>
-              <button className="ws-row" onClick={() => void openDiff(item.relativePath)} title={item.reversible ? '看行级差异' : '没有改动前的备份，比不出行级差异'}>
+              <button className="ws-row" onClick={() => void openDiff(item.relativePath)} data-tip={item.reversible ? '看行级差异' : '没有改动前的备份，比不出行级差异'}>
                 <History />
                 <span className="ws-name">{item.relativePath}</span>
                 <span className={`chip ${item.action === 'attempted' ? 'warn' : item.reversible ? 'success' : ''}`}>

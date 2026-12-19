@@ -3,10 +3,10 @@
  *
  * 做法：种子色贡献色相与饱和度，明度围绕主题基准只做小幅变化，
  * 所以任意色相、任意浓度下正文对比度都稳；浓度只控制「染得多明显」。
- * 中性（浓度 0）直接回基础灰，和旧版令牌逐字节一致。
+ * 中性（浓度 0）直接回基础灰，与 global.css 的中性兜底逐字节一致。
  */
 
-export type TintPreset = 'neutral' | 'sand' | 'mist' | 'celadon' | 'plum' | 'custom'
+export type TintPreset = 'ink' | 'paper' | 'jade' | 'dusk' | 'ember' | 'custom'
 
 export interface TintPresetInfo {
   value: Exclude<TintPreset, 'custom'>
@@ -26,12 +26,18 @@ export interface TintSolids {
   surface: string
 }
 
+/**
+ * 色板预设：种子色只贡献色相与饱和度，明度由 tintSolids 围绕主题基准推导，
+ * 所以任意色板下正文对比度都稳。新语言默认「墨」——纯中性，和墨色文字阶同源。
+ */
 export const tintPresets: TintPresetInfo[] = [
-  { value: 'neutral', name: '中性', seed: '#808080', strength: 0 },
-  { value: 'sand', name: '暖砂', seed: '#c9a063', strength: 46 },
-  { value: 'mist', name: '冷雾', seed: '#6f8fb3', strength: 42 },
-  { value: 'celadon', name: '青瓷', seed: '#6fa88a', strength: 42 },
-  { value: 'plum', name: '暮紫', seed: '#8f7bb0', strength: 42 },
+  { value: 'ink', name: '墨', seed: '#808080', strength: 0 },
+  { value: 'paper', name: '宣纸', seed: '#c2a678', strength: 38 },
+  { value: 'jade', name: '青玉', seed: '#6aa58c', strength: 40 },
+  { value: 'dusk', name: '暮色', seed: '#8a7fb0', strength: 40 },
+  // 余烬原来落在 h≈19°，和宣纸的 h≈37° 挨得太近：近白底上两块底只差 1–2 个色阶，
+  // 换色板等于没换。往红移一档（h≈13°）后两套暖色才分得开。
+  { value: 'ember', name: '余烬', seed: '#b8553a', strength: 36 },
 ]
 
 export interface TintSwatch {
@@ -60,11 +66,11 @@ export const tintSwatchGroups: TintSwatchGroup[] = [
   {
     name: '暖色',
     colors: [
-      { name: '暖砂', hex: '#C9A063' },
+      { name: '宣纸', hex: '#C2A678' },
       { name: '琥珀', hex: '#D08A4A' },
       { name: '陶土', hex: '#C26B4A' },
+      { name: '余烬', hex: '#B8553A' },
       { name: '朱砂', hex: '#C24E4E' },
-      { name: '莓红', hex: '#B84A62' },
       { name: '玫瑰', hex: '#A85A72' },
     ],
   },
@@ -75,14 +81,14 @@ export const tintSwatchGroups: TintSwatchGroup[] = [
       { name: '湖蓝', hex: '#5B8DB8' },
       { name: '靛蓝', hex: '#4F7FD0' },
       { name: '紫罗兰', hex: '#6C6FB8' },
-      { name: '暮紫', hex: '#8F7BB0' },
+      { name: '暮色', hex: '#8A7FB0' },
       { name: '青灰', hex: '#5F7F8F' },
     ],
   },
   {
     name: '自然',
     colors: [
-      { name: '青瓷', hex: '#6FA88A' },
+      { name: '青玉', hex: '#6AA58C' },
       { name: '森绿', hex: '#5E9B6E' },
       { name: '苔绿', hex: '#7C9A52' },
       { name: '橄榄', hex: '#9A9A4E' },
@@ -92,11 +98,27 @@ export const tintSwatchGroups: TintSwatchGroup[] = [
   },
 ]
 
-export const defaultTintSeed = '#6f8fb3'
-export const defaultTintStrength = 42
+export const defaultTintSeed = '#8a7fb0'
+export const defaultTintStrength = 40
 
-const NEUTRAL_LIGHT: TintSolids = { canvas: '#f7f7f7', rail: '#ffffff', surface: '#ffffff' }
-const NEUTRAL_DARK: TintSolids = { canvas: '#242424', rail: '#242424', surface: '#2d2d2d' }
+/* 中性基准与 global.css 的 :root / [data-theme="dark"] 逐字节一致：色板浓度为 0 时直接回它。 */
+const NEUTRAL_LIGHT: TintSolids = { canvas: '#f6f6f4', rail: '#fcfcfb', surface: '#ffffff' }
+const NEUTRAL_DARK: TintSolids = { canvas: '#151514', rail: '#1b1b1a', surface: '#212120' }
+
+/*
+ * 三块底的明度台阶：中性档的 HSL 明度。色板在此基础上按浓度下压 / 上抬，
+ * 三档之间始终保留固定间距——早期实现里 rail 与 surface 用同一条明度公式，
+ * 浅色下只要浓度不为 0，两块底就逐字节相同，导航与卡片的层级直接塌陷。
+ */
+const LIGHT_STEP = { canvas: 0.9608, rail: 0.9863, surface: 1 }
+const DARK_STEP = { canvas: 0.0804, rail: 0.1039, surface: 0.1275 }
+
+/** 浅色：浓度把三档一起往下压，越靠下的层压得越少，保证 rail 永远比 surface 暗一档。 */
+const LIGHT_PRESS = { canvas: 0.045, rail: 0.03, surface: 0.018 }
+/** 深色：浓度把三档一起往上抬，让色相在暗底上有表达空间。 */
+const DARK_RAISE = { canvas: 0.012, rail: 0.016, surface: 0.02 }
+/** 饱和度衰减：画布最浓、卡片最淡，层级不靠明度也能分出来。 */
+const SATURATION_FALLOFF = { canvas: 1, rail: 0.72, surface: 0.55 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -172,20 +194,22 @@ export function tintSolids(
   const k = choice.strength / 100
 
   if (theme === 'light') {
-    // 浅色底接近纯白，HSL 的饱和度在高明度下几乎染不出来：
-    // 浓度同时压一点明度、放大饱和度权重，才能得到肉眼可见又不脏的底色。
-    const saturation = Math.min(s * k * 2.2, 0.8)
+    // 浅色底接近纯白，HSL 的饱和度在高明度下几乎染不出来：浓度同时压明度、放大饱和度权重。
+    // 三档明度各压各的，rail 与 surface 的间距不随浓度收窄到 0。
+    const saturation = Math.min(s * k * 3, 0.85)
     return {
-      canvas: hslToHex(h, saturation, 0.9686 - k * 0.05),
-      rail: hslToHex(h, saturation * 0.8, 1 - k * 0.05),
-      surface: hslToHex(h, saturation * 0.9, 1 - k * 0.05),
+      canvas: hslToHex(h, saturation * SATURATION_FALLOFF.canvas, LIGHT_STEP.canvas - k * LIGHT_PRESS.canvas),
+      rail: hslToHex(h, saturation * SATURATION_FALLOFF.rail, LIGHT_STEP.rail - k * LIGHT_PRESS.rail),
+      surface: hslToHex(h, saturation * SATURATION_FALLOFF.surface, LIGHT_STEP.surface - k * LIGHT_PRESS.surface),
     }
   }
 
-  const saturation = Math.min(s * k * 0.42, 0.35)
+  // 深色底没有「接近纯白」的限制，色相直接靠饱和度表达；早期权重把五套色板压到
+  // 两两只差 1–6 个色阶，深色下换色板等于没换。
+  const saturation = Math.min(s * (0.55 + k * 1.1), 0.7)
   return {
-    canvas: hslToHex(h, saturation, 0.1412),
-    rail: hslToHex(h, saturation * 0.8, 0.1412),
-    surface: hslToHex(h, saturation * 0.9, 0.1765),
+    canvas: hslToHex(h, saturation * SATURATION_FALLOFF.canvas, DARK_STEP.canvas + k * DARK_RAISE.canvas),
+    rail: hslToHex(h, saturation * SATURATION_FALLOFF.rail, DARK_STEP.rail + k * DARK_RAISE.rail),
+    surface: hslToHex(h, saturation * SATURATION_FALLOFF.surface, DARK_STEP.surface + k * DARK_RAISE.surface),
   }
 }

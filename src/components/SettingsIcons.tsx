@@ -138,6 +138,16 @@ export function AboutIcon(props: IconProps) {
   )
 }
 
+/** 上手清单：圆盘 + 指针，代表「照着走一遍」的指引。 */
+export function GuideIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.1" />
+      <path d="M15.9 8.1l-2.2 5.6-5.6 2.2 2.2-5.6z" />
+    </Svg>
+  )
+}
+
 /** 无障碍：张开双臂的人形，保留头、躯干与四肢，16px 下不糊。 */
 export function AccessibilityIcon(props: IconProps) {
   return (
