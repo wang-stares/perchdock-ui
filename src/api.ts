@@ -1,4 +1,4 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
 
@@ -182,6 +182,14 @@ export const api = {
     request<ModelSourcesState>(`/api/sources/${id}`, { method: 'PUT', body: JSON.stringify(update) }),
   // 工作区面板：只读文件面与改动列表，路径边界与 agent 的写工具同一套
   workspaceInfo: () => request<WorkspaceInfo>('/api/workspace/info'),
+  /** 设置默认工作区（空字符串恢复应用自带目录）；返回默认工作区路径与错误说明。 */
+  workspaceSetRoot: (path: string) => request<{ ok: boolean; root: string; activeRoot: string; error: string }>('/api/workspace/root', { method: 'POST', body: JSON.stringify({ path }) }),
+  /** 切到某个会话时把当前工作区切到它记住的那一份（空 = 跟随默认工作区）。 */
+  activateSession: (id: string) =>
+    request<{ ok: boolean; root: string; error: string; warning?: string }>(`/api/chat/sessions/${encodeURIComponent(id)}/activate`, { method: 'POST', body: '{}' }),
+  /** 给某个会话单独设置 / 新建工作区（空字符串恢复跟随默认工作区），返回更新后的会话。 */
+  setSessionWorkspace: (id: string, path: string) =>
+    request<{ ok: boolean; root: string; error: string; session: StoredSession | null }>(`/api/chat/sessions/${encodeURIComponent(id)}/workspace`, { method: 'POST', body: JSON.stringify({ path }) }),
   /** 自动刷新轮询：revision 没变就不用拉目录/预览/变更。 */
   workspaceRevision: () => request<WorkspaceRevision>('/api/workspace/revision'),
   workspaceTree: (path: string) =>
@@ -257,7 +265,7 @@ export async function streamChat(
   }
 }
 
-export interface AgentStreamBody { sessionId: string; model: string; content: string; profile?: string; planOnly?: boolean; followPlan?: boolean; images?: import('./types').ChatImagePayload[] }
+export interface AgentStreamBody { sessionId: string; model: string; content: string; profile?: string; planOnly?: boolean; followPlan?: boolean; allowAll?: boolean; effort?: string; images?: import('./types').ChatImagePayload[]; skills?: string[] }
 
 /** SSE 帧 id：`<runId>:<seq>`；解析失败按无 id 处理。 */
 interface StreamFrameId { runId: string; seq: number }
@@ -452,6 +460,8 @@ export const agentApi = {
     request<{ ok: boolean }>('/api/agent/decision', { method: 'POST', body: JSON.stringify({ runId, callId, allow, scope }) }),
   cancel: (runId: string) => request<{ ok: boolean }>(`/api/agent/runs/${runId}/cancel`, { method: 'POST' }),
   memory: () => request<AgentMemoryInfo>('/api/agent/memory'),
+  /** 当前会话工作区可用的技能（内置 + 工作区 .tianshu/skills）。 */
+  skills: (sessionId?: string) => request<{ skills: AgentSkillInfo[] }>('/api/agent/skills' + (sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '')),
   /** 此刻在跑的子任务（换页、刷新后仍能恢复任务卡）。 */
   subtasks: () => request<SubTasksState>('/api/agent/subtasks'),
   /** 停掉一个子任务：只停这一个，不动整次执行。 */

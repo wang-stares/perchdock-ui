@@ -1,12 +1,29 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, ChevronDown, ChevronRight, CircleStop, Download, FolderTree, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Power, Search, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, Check, ChevronDown, ChevronRight, CircleStop, Download, Folder, FolderTree, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Plug, Plus, Power, Search, Shield, ShieldCheck, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
 import { surface, surfaceReset, useSurfaces } from '../motion/surface'
 import { agentApi, api, streamAgent, streamChat } from '../api'
+import { ModeSwitch } from '../components/ModeSwitch'
 import { WorkspacePanel } from '../components/WorkspacePanel'
 import { MarkdownBody } from '../components/MarkdownBody'
 import { ThinkingRow, WorkTimeline } from '../components/WorkTimeline'
-import type { AgentProfileId, AgentConfirm, GoalSnapshot, AgentEvent, AgentMemoryInfo, AgentWindowInfo, AgentTodoItem, AgentToolItem, ChatModels, ChatResult, ChatImagePayload, StoredSession, StoredTurn, WorkDisplayMode } from '../types'
+import type { AgentProfileId, AgentConfirm, AgentSkillInfo, GoalSnapshot, AgentEvent, AgentMemoryInfo, AgentWindowInfo, AgentTodoItem, AgentToolItem, ChatModels, ChatResult, ChatImagePayload, StoredSession, StoredTurn, WorkDisplayMode } from '../types'
+
+type PermissionMode = 'allow' | 'confirm' | 'plan'
+type EffortLevel = 'fast' | 'balanced' | 'high'
+type ComposerMenu = 'project' | 'permission' | 'skill' | 'plugin' | 'model' | null
+
+const EFFORT_LABELS: Record<EffortLevel, string> = { fast: '快速', balanced: '均衡', high: '最高' }
+const EFFORT_NOTES: Record<EffortLevel, string> = {
+  fast: '少些探索轮次，直接动手（最多 16 轮）',
+  balanced: '探索与动手折中（最多 30 轮）',
+  high: '允许多步核查与返工（最多 40 轮）',
+}
+const PERMISSION_META: Record<PermissionMode, { label: string; note: string }> = {
+  allow: { label: '全部允许', note: '工作区内读写与常规命令自动放行；危险操作仍被安全规则拦截，用户 ask 规则与交计划仍需确认' },
+  confirm: { label: '写入需确认', note: '每次写文件、改文件、执行命令都先弹确认' },
+  plan: { label: '只读计划', note: '先看再给计划，这一步不会改文件' },
+}
 
 interface UiMessage { role: 'user' | 'assistant'; content: string; thinking?: string; meta?: string; turnIndex?: number; images?: string[]; aborted?: boolean }
 
@@ -187,7 +204,7 @@ function MemoryBody({ memory, sending, onForgetNote, onForgetSession }: {
 // 这里用 memo 把它隔开——只要 agent 与四项偏好没变，父级重渲染不再带着整页消息一起重算。
 export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels, onGuideChat, onGuideWorkspace }: {
   toast: (message: string) => void
-  // 当前 agent 形态由标题栏左上角决定（4.0.0 阶段 0）；本页只消费它，不在输入框重复摆开关。
+  // 5.1.0 起只有一个统一 Agent，本页固定使用统一形态。
   agent: AgentProfileId
   sendKey: 'enter' | 'ctrl-enter'
   chatFontSize: 'small' | 'standard' | 'large'
@@ -203,6 +220,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 }) {
   const [sessions, setSessions] = useState<StoredSession[]>([])
   const [activeId, setActiveId] = useState<string>('')
+  // 会话级工作区：切会话先等服务端切好当前工作区，再让右栏工作区面板读目录
+  const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
+  const workspaceSeq = useRef(0)
   const [sessionQuery, setSessionQuery] = useState('')
   const [editingSessionId, setEditingSessionId] = useState('')
   const [editingTitle, setEditingTitle] = useState('')
@@ -270,11 +291,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     }
   }, [sessionMenu])
 
-  // 切形态、收起会话列、切会话时，行菜单都不该留在屏幕上。
+  // 收起会话列、切会话时，行菜单都不该留在屏幕上。
   useEffect(() => { setSessionMenu(null) }, [agent, sessionsCollapsed, activeId])
   const [input, setInput] = useState('')
   const [images, setImages] = useState<AttachedImage[]>([])
   const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const cmdMenuRef = useRef<HTMLDivElement | null>(null)
   const [sending, setSending] = useState(false)
   // 正在撤销的锚点下标；null = 没有撤销在进行。
   const [undoing, setUndoing] = useState<number | null>(null)
@@ -284,15 +306,89 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 后端这次实际留给历史的 token 预算：以前界面写死 8192，后端窗口小的时候显示的数会比真正能用的大。
   const [contextBudget, setContextBudget] = useState(8192)
   const [loading, setLoading] = useState(true)
-  const [agentMode, setAgentMode] = useState(false)
-  // 形态就是左上角选中的那个 agent；这里留一个同名局部量，是为了不改下面几十处引用。
+  // 默认就是任务模式：打开工作区、发任务都能直接让 agent 读写文件；纯聊天用 /对话 专门切换。
+  const [agentMode, setAgentMode] = useState(true)
+  // 统一 Agent 的固定形态 id；这里留一个同名局部量，是为了不改下面几十处引用。
   const profile = agent
   // 斜杠命令：输入框里打「/」弹命令表，模式切换与附图都从这里走，底部不再摆一排控件。
   const [cmdIndex, setCmdIndex] = useState(0)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const [planOnly, setPlanOnly] = useState<boolean>(() => {
-    try { return localStorage.getItem('tianshu.agentPlanOnly') === '1' } catch { return false }
+  // 权限三档：全部允许（默认，普通读写/命令自动放行，规则守卫与交计划仍确认）/ 写入需确认 / 只读计划。
+  const [permissionMode, setPermissionModeState] = useState<PermissionMode>(() => {
+    try {
+      const saved = localStorage.getItem('tianshu.agentPermission')
+      if (saved === 'allow' || saved === 'confirm' || saved === 'plan') return saved
+      return localStorage.getItem('tianshu.agentPlanOnly') === '1' ? 'plan' : 'allow'
+    } catch { return 'allow' }
   })
+  const planOnly = permissionMode === 'plan'
+  function setPermissionMode(next: PermissionMode) {
+    setPermissionModeState(next)
+    try {
+      localStorage.setItem('tianshu.agentPermission', next)
+      localStorage.setItem('tianshu.agentPlanOnly', next === 'plan' ? '1' : '0')
+    } catch { /* 忽略存储失败 */ }
+  }
+  // 推理档位：映射为单轮执行预算（快速 16 轮 / 均衡 30 轮 / 最高 40 轮）。
+  const [effort, setEffortState] = useState<EffortLevel>(() => {
+    try {
+      const saved = localStorage.getItem('tianshu.agentEffort')
+      if (saved === 'fast' || saved === 'balanced' || saved === 'high') return saved
+    } catch { /* 忽略存储失败 */ }
+    return 'high'
+  })
+  function setEffort(next: EffortLevel) {
+    setEffortState(next)
+    try { localStorage.setItem('tianshu.agentEffort', next) } catch { /* 忽略存储失败 */ }
+  }
+  // 输入框底栏胶囊菜单：同一时间只开一个，点外面 / Esc / 切会话收起。
+  const [composerMenu, setComposerMenu] = useState<ComposerMenu>(null)
+  const [skills, setSkills] = useState<AgentSkillInfo[]>([])
+  const [selectedSkill, setSelectedSkill] = useState('')
+  const [workspaceRoot, setWorkspaceRoot] = useState('')
+  const selectedSkillMeta = skills.find(skill => skill.name === selectedSkill)
+
+  useEffect(() => {
+    if (!composerMenu) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Element && target.closest('[data-composer-menu-trigger], [data-composer-menu]')) return
+      setComposerMenu(null)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setComposerMenu(null) }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [composerMenu])
+  useEffect(() => { setComposerMenu(null) }, [activeId, agentMode])
+
+  // 技能列表跟着会话工作区走（内置 + 工作区 .tianshu/skills）。
+  useEffect(() => {
+    if (!agentMode || !workspaceReady) return
+    let stopped = false
+    agentApi.skills(activeId || undefined)
+      .then(res => {
+        if (stopped) return
+        const list = res.skills || []
+        setSkills(list)
+        setSelectedSkill(prev => prev && list.some(skill => skill.name === prev) ? prev : '')
+      })
+      .catch(() => { if (!stopped) setSkills([]) })
+    return () => { stopped = true }
+  }, [agentMode, activeId, workspaceReady, workspaceEpoch])
+
+  // 底栏「项目」提示里展示当前工作区根目录；右栏工作区改动后跟着刷新。
+  useEffect(() => {
+    if (!workspaceReady) return
+    let stopped = false
+    api.workspaceInfo()
+      .then(info => { if (!stopped) setWorkspaceRoot(info.root || '') })
+      .catch(() => { /* 读不到根目录时保留空提示 */ })
+    return () => { stopped = true }
+  }, [workspaceReady, workspaceEpoch, activeId])
   const [timeline, setTimeline] = useState<AgentToolItem[]>([])
   // 本轮思考文本：工作显示里作为第一条步骤，run 帧与发送时清空。
   const [runThinking, setRunThinking] = useState('')
@@ -465,9 +561,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       ? '本机装着模型但一份都还没驻留。会话只能用"启动的那一份"：去「我的模型」启动它，再回来发消息；要换别的模型，先关掉当前这份再新建会话。'
       : hasModels
         ? (agentMode
-          ? (profile === 'office'
-            ? '办公形态只读写工作目录里的文件，不执行任何命令，适合整理文档、表格与批量改名。写文件与改文件每次都问你。'
-            : '编程形态会读写工作目录里的文件、按白名单执行命令。读操作直接放行；写文件、改文件与执行命令每次都问你。编译与测试可以放后台跑，期间继续做别的。')
+          ? '统一 Agent 会读写工作区里的文件、整理文档与表格、按白名单执行命令。默认「全部允许」：普通读写与命令自动放行，危险操作仍被安全规则拦截；底栏可切到「写入需确认」或「只读计划」。编译与测试可以放后台跑，期间继续做别的。'
           : '对话仅通过本机 Ollama、Edge0 或内置 llama.cpp 运行，内容不会离开设备。')
         : '暂无可用模型。请先下载 GGUF 模型，或启动本机 Ollama；模型就绪后即可开始对话。'
   const effectiveModel = boundModel || chosenModel || (loaded.length === 1 ? loaded[0] : '')
@@ -499,6 +593,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           setActiveId(pick)
           const found = openSessions.find(s => s.id === pick)
           setMessages(found ? toUi(found.turns) : [])
+          void activateSessionWorkspace(pick)
+        } else {
+          setWorkspaceReady(true)
+          setWorkspaceEpoch(v => v + 1)
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : '对话内核未启动')
@@ -535,6 +633,62 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     void refreshSessions('')
     setApprovedPlan('')
   }, [agent])
+
+  /**
+   * 切到某个会话时调用：服务端把全局工作区切到该会话记住的那一份（空 = 跟随默认工作区）。
+   * 切完才让右栏读目录，并在切回成功时重读该会话的目标与当前工作区记忆。
+   */
+  async function activateSessionWorkspace(sessionId: string) {
+    const seq = ++workspaceSeq.current
+    setWorkspaceReady(false)
+    if (sessionId) {
+      try {
+        const result = await api.activateSession(sessionId)
+        if (seq !== workspaceSeq.current) return
+        if (!result.ok) toast(result.error || '切换工作区失败')
+        else if (result.warning) toast(result.warning)
+      } catch (e) {
+        if (seq !== workspaceSeq.current) return
+        toast(e instanceof Error ? e.message : '切换工作区失败')
+      }
+    }
+    if (seq !== workspaceSeq.current) return
+    setWorkspaceReady(true)
+    setWorkspaceEpoch(v => v + 1)
+    if (sessionId) {
+      void loadGoal(sessionId)
+      void loadMemory()
+    }
+  }
+
+  function handleWorkspaceChanged(session: StoredSession) {
+    setSessions(prev => prev.map(item => item.id === session.id ? session : item))
+    setWorkspaceEpoch(v => v + 1)
+    void loadGoal(session.id)
+    void loadMemory()
+  }
+
+  /** 工作区按钮在没有活动会话时先建一个，再把这个新会话交给面板去设置工作区。 */
+  async function ensureSessionForWorkspace(): Promise<string> {
+    try {
+      const session = await api.createSession('新会话', agent)
+      setSessions(prev => [session, ...prev])
+      setActiveId(session.id)
+      setApprovedPlan('')
+      setGoal(null)
+      stickToBottom.current = true
+      setMessages([])
+      setResult(null)
+      setError('')
+      setTimeline([])
+      setProcessAt(-1)
+      setTodo([])
+      return session.id
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '新建会话失败')
+      return ''
+    }
+  }
 
   async function loadMemory() {
     try { setMemory(await agentApi.memory()) } catch { /* 读不到不影响任务执行 */ }
@@ -614,7 +768,9 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       const openSessions = list.sessions.filter(session => !session.archived)
       const pick = prefer && openSessions.some(s => s.id === prefer) ? prefer : (openSessions[0]?.id ?? '')
       setActiveId(pick)
-      void loadGoal(pick)
+      // 同一会话的普通刷新（例如跑完一轮）不重置工作区面板；换会话才重新激活对应工作区。
+      if (pick !== activeId || !workspaceReady) void activateSessionWorkspace(pick)
+      else void loadGoal(pick)
       const found = openSessions.find(s => s.id === pick)
       stickToBottom.current = true
       setMessages(found ? toUi(found.turns) : [])
@@ -629,7 +785,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       setSessions(prev => [session, ...prev])
       setActiveId(session.id)
       setApprovedPlan('')
-      void loadGoal(session.id)
+      setGoal(null)
+      void activateSessionWorkspace(session.id)
       stickToBottom.current = true
       setMessages([])
       setResult(null)
@@ -644,8 +801,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (sending) return
     setSessionMenu(null)
     setActiveId(session.id)
-    void loadGoal(session.id)
+    setGoal(null)
     setGoalError('')
+    // 换会话先把当前工作区切到那个会话记住的那一份，再读它的目标与文件。
+    void activateSessionWorkspace(session.id)
     // 换会话就是把「这一份模型」与「刚批准的计划」都换一份：上一个会话的选择不能带过来。
     setChosenModel('')
     setApprovedPlan('')
@@ -727,6 +886,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           setProcessAt(-1)
           setTodo([])
           setStopNote('')
+          void activateSessionWorkspace('')
         }
       }
       toast(archived ? '已归档会话，可在「已归档」里找回' : '已取消归档')
@@ -982,10 +1142,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if ((!content && outgoing.length === 0) || sending) return
     const followPlan = forced?.followPlan ?? false
     let sessionId = activeId
+    let createdHere = false
     if (!sessionId) {
       try {
         const created = await api.createSession(content.slice(0, 24) || '图片消息', agent)
         sessionId = created.id
+        createdHere = true
         setSessions(prev => [created, ...prev])
         setActiveId(created.id)
       } catch (e) {
@@ -993,6 +1155,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         return
       }
     }
+    // 新会话沿用最近一次的工作区；发消息前先让服务端的当前工作区与它对齐，agent 才会在正确的目录里干活。
+    if (createdHere) await activateSessionWorkspace(sessionId)
     setInput('')
     setImages([])
     runStartRef.current = Date.now()
@@ -1020,7 +1184,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     let assembled = ''
     try {
       if (agentMode) {
-        await streamAgent({ sessionId, model: effectiveModel, content, profile, planOnly: followPlan ? false : planOnly, followPlan, images: imagePayload.length ? imagePayload : undefined }, event => {
+        // 技能只作为本轮请求字段传给后端注入，不改写 content，避免引导句写进用户消息历史。
+        await streamAgent({ sessionId, model: effectiveModel, content, profile, planOnly: followPlan ? false : planOnly, followPlan, allowAll: permissionMode === 'allow', effort, images: imagePayload.length ? imagePayload : undefined, skills: selectedSkill ? [selectedSkill] : undefined }, event => {
           if (event.type === 'text') assembled += event.text
           handleAgentEvent(event)
         }, controller.signal)
@@ -1133,11 +1298,28 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     setTodo([])
   }, [agentMode])
 
-  const commands = useMemo(() => [
+  type SlashCommand = { id: string; name: string; hint: string; keywords: string; active: boolean; disabled?: boolean; run: () => void }
+  const skillCommands = useMemo<SlashCommand[]>(() => skills.map(skill => {
+    const slash = (skill.slash || skill.name).trim()
+    const title = skill.title || skill.name
+    return {
+      id: `skill-${skill.name}`,
+      name: `/${slash}`,
+      hint: `${title}${skill.category ? ` · ${skill.category}` : ''}：${skill.description}`,
+      keywords: [skill.name, slash, skill.title, skill.category, skill.source === 'builtin' ? '内置技能' : '工作区技能', '技能', 'skill', ...(skill.triggers || [])].filter(Boolean).join(' '),
+      active: selectedSkill === skill.name,
+      run: () => {
+        if (!agentMode) switchMode(true)
+        setSelectedSkill(prev => prev === skill.name ? '' : skill.name)
+      },
+    }
+  }), [skills, selectedSkill, agentMode, switchMode])
+
+  const commands = useMemo<SlashCommand[]>(() => [
     {
       id: 'task',
       name: '/任务',
-      hint: '由 agent 分步执行，会读写文件',
+      hint: '默认模式：由 agent 分步执行，会读写文件',
       keywords: '任务 agent 执行 task',
       active: agentMode,
       run: () => switchMode(true),
@@ -1145,7 +1327,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     {
       id: 'chat',
       name: '/对话',
-      hint: '这一句只是聊天，不碰文件',
+      hint: '专门聊天，不碰文件；需要改文件再打 /任务 切回',
       keywords: '对话 聊天 chat',
       active: !agentMode,
       run: () => switchMode(false),
@@ -1167,18 +1349,36 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       active: !!goal,
       run: () => { if (goal) setGoalDetail(true); else { setGoalOpen(true); setEvidence([]) } },
     },
-  ], [agentMode, switchMode, images.length, goal])
+    ...skillCommands,
+  ], [agentMode, switchMode, images.length, goal, skillCommands])
 
   // 只认输入框开头的「/」：正文中途出现的斜杠（路径、日期）不该弹命令表。
   const cmdQuery = input.startsWith('/') ? input.slice(1).trim().toLowerCase() : null
   const cmdMatches = useMemo(() => {
     if (cmdQuery === null) return []
     if (!cmdQuery) return commands
-    return commands.filter(item => `${item.name} ${item.keywords}`.toLowerCase().includes(cmdQuery))
+    // 命令名精确/前缀命中排在关键词命中前：输入 `/写作` 时先选中「写作与润色」，
+    // 不要因为分类关键词同为「写作」而被排在前面的会议纪要抢走回车。
+    return commands
+      .map((item, order) => {
+        const name = item.name.replace(/^\//, '').toLowerCase()
+        const haystack = `${item.name} ${item.keywords}`.toLowerCase()
+        if (!haystack.includes(cmdQuery)) return null
+        const score = name === cmdQuery ? 0 : name.startsWith(cmdQuery) ? 1 : name.includes(cmdQuery) ? 2 : 3
+        return { item, score, order }
+      })
+      .filter((entry): entry is { item: SlashCommand; score: number; order: number } => entry !== null)
+      .sort((a, b) => a.score - b.score || a.order - b.order)
+      .map(entry => entry.item)
   }, [cmdQuery, commands])
 
   useEffect(() => { setCmdOpen(cmdQuery !== null) }, [cmdQuery])
   useEffect(() => { setCmdIndex(0) }, [cmdQuery])
+  useEffect(() => {
+    if (!cmdOpen) return
+    const active = cmdMenuRef.current?.querySelector<HTMLElement>(`[data-cmd-index="${cmdIndex}"]`)
+    active?.scrollIntoView({ block: 'nearest' })
+  }, [cmdOpen, cmdIndex, cmdQuery])
 
   const runCommand = useCallback((index: number) => {
     const item = cmdMatches[index]
@@ -1236,6 +1436,21 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [drawerMode, inspectorWidth])
+
+  /** 从输入框底栏「项目」菜单去选 / 新建工作区：先保证有活动会话，再让工作区面板走同一个选择入口。 */
+  async function chooseWorkspaceFromComposer(kind: 'pick' | 'new') {
+    setComposerMenu(null)
+    try {
+      if (!activeId) await ensureSessionForWorkspace()
+    } catch {
+      toast('先建一个会话，再选择工作区')
+      return
+    }
+    openInspector('workspace')
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('perchdock:workspace-choose', { detail: kind }))
+    }, 120)
+  }
 
   function openInspector(view?: 'overview' | 'workspace' | 'memory') {
     if (view) changeRightView(view)
@@ -1468,6 +1683,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             <div className="chat-sub"><i className="status-dot" />{models?.backendDetail || '正在探测本机后端…'}{models?.busy ? <span>· <Loader2 className="spin" style={{ width: 12, height: 12 }} /> {models.busy}</span> : null}</div>
           </div>
           <div className="chat-head-actions">
+            <ModeSwitch agentMode={agentMode} disabled={sending} onChange={switchMode} />
             {active && (
               <button className="btn ghost icon sm" onClick={() => void exportActiveSession()}
                 data-tip="导出当前会话" aria-label="导出当前会话"><Download /></button>
@@ -1692,15 +1908,16 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             </div>
           )}
           {cmdOpen && (
-            <div className="cmd-menu" role="listbox" aria-label="斜杠命令">
+            <div className="cmd-menu" role="listbox" aria-label="斜杠命令" ref={cmdMenuRef}>
               {cmdMatches.length === 0 ? (
-                <div className="cmd-empty">没有匹配的命令；直接发消息就是普通文本。</div>
+                <div className="cmd-empty">没有匹配的命令或技能；直接发消息就是普通文本。</div>
               ) : cmdMatches.map((item, index) => (
                 <button
                   key={item.id}
                   type="button"
                   role="option"
                   aria-selected={index === cmdIndex}
+                  data-cmd-index={index}
                   className={`cmd-item${index === cmdIndex ? ' is-active' : ''}${item.disabled ? ' is-disabled' : ''}`}
                   onMouseEnter={() => setCmdIndex(index)}
                   onClick={() => runCommand(index)}
@@ -1731,7 +1948,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                 void send()
               }
             }}
-            placeholder={!hasModels ? '本机没有可用模型，请先去模型库下载…' : loaded.length === 0 && boundModel.length === 0 ? '先在「我的模型」启动一份模型，再回来发消息…' : (agentMode ? (planOnly ? '描述任务，先看再给计划（这一步不会改文件）' : (profile === 'office' ? '描述任务，例如：把工作目录里的笔记整理成一份周报' : '描述任务，例如：读一下工作目录，写一份 README')) : '输入消息；打 / 切换模式或附图')}
+            placeholder={!hasModels ? '本机没有可用模型，请先去模型库下载…' : loaded.length === 0 && boundModel.length === 0 ? '先在「我的模型」启动一份模型，再回来发消息…' : (agentMode ? (planOnly ? '发消息或创建任务…（只读计划，先看再给方案）' : '发消息或创建任务…   输入 / 切换模式或技能，+ 添加图片') : '发消息或纯聊天…   输入 / 切回任务模式')}
             aria-label="消息输入"
           />
           <div className="composer-foot" role={announce ? 'status' : undefined} aria-live={announce ? 'polite' : 'off'} aria-label="本次执行的状态">
@@ -1743,17 +1960,150 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               hidden
               onChange={e => { void addImageFiles(e.target.files); e.target.value = '' }}
             />
-            {/* 模式与附图都收进了「/」命令表；形态开关在标题栏左上角。底部只留状态提示。 */}
-            <span className={`strip-chip ${agentMode ? 'accent' : ''}`} data-tip={agentMode ? '任务模式：这一句由 agent 分步执行，会读写文件。打 /对话 切回纯对话。' : '纯对话：这一句只是聊天，不碰文件。打 /任务 让 agent 分步执行。'}>
-              {agentMode ? '任务' : '纯对话'}
-            </span>
-            {images.length > 0 && (
-              <span className="strip-chip" data-tip={`已附 ${images.length} 张图；打 /图片 继续加`}>已附 {images.length} 张图</span>
-            )}
-            {agentMode && (
-              <button type="button" className={`strip-chip ${planOnly ? 'plan' : approvedPlan ? 'accent' : ''}`} onClick={() => { if (!sending) { const next = !planOnly; setPlanOnly(next); try { localStorage.setItem('tianshu.agentPlanOnly', next ? '1' : '0') } catch { /* 忽略存储失败 */ } } }} data-tip={planOnly ? '只读计划态：写盘与命令在执行器就被拒，只准写那一份计划文件' : '点击切到只读计划：先看再给计划，这一步不会改文件'}>
-                {planOnly ? '只读计划 · 不会改文件' : approvedPlan ? '按已批准的计划' : '写入需确认'}
+            <button
+              type="button"
+              className="composer-icon-btn"
+              onClick={() => imageInputRef.current?.click()}
+              aria-label="添加图片"
+              data-tip="添加图片（最多 4 张）"
+            >
+              <Plus />
+            </button>
+            <div className="composer-menu-anchor">
+              <button
+                type="button"
+                className={`strip-chip composer-pill${composerMenu === 'project' ? ' open' : ''}`}
+                data-composer-menu-trigger
+                aria-haspopup="menu"
+                aria-expanded={composerMenu === 'project'}
+                onClick={() => setComposerMenu(menu => menu === 'project' ? null : 'project')}
+                data-tip="工作区 = 当前会话的目录：选择一个已有文件夹或新建工作区，agent 只在这个目录里读写"
+              >
+                <Folder />工作区<ChevronDown aria-hidden />
               </button>
+              {composerMenu === 'project' && (
+                <div className="composer-menu" data-composer-menu role="menu" aria-label="项目菜单">
+                  <div className="composer-menu-head">工作区</div>
+                  <div className="composer-menu-path" data-tip={workspaceRoot || '尚未选择工作区'}>{workspaceRoot || '尚未选择工作区'}</div>
+                  <button type="button" role="menuitem" className="composer-menu-item" onClick={() => void chooseWorkspaceFromComposer('pick')}>
+                    <span><b>选择文件夹…</b><small>把已有目录设为当前会话的工作区</small></span>
+                  </button>
+                  <button type="button" role="menuitem" className="composer-menu-item" onClick={() => void chooseWorkspaceFromComposer('new')}>
+                    <span><b>新建工作区…</b><small>选一个文件夹作为新工作区</small></span>
+                  </button>
+                  <button type="button" role="menuitem" className="composer-menu-item" onClick={() => { setComposerMenu(null); openInspector('workspace') }}>
+                    <span><b>打开工作区面板</b><small>看文件、改文件与任务</small></span>
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="composer-menu-anchor">
+              <button
+                type="button"
+                className={`strip-chip composer-pill${permissionMode === 'allow' ? ' safe' : permissionMode === 'confirm' ? ' confirm' : permissionMode === 'plan' ? ' plan' : ''}${composerMenu === 'permission' ? ' open' : ''}`}
+                data-composer-menu-trigger
+                aria-haspopup="menu"
+                aria-expanded={composerMenu === 'permission'}
+                onClick={() => setComposerMenu(menu => menu === 'permission' ? null : 'permission')}
+                data-tip={PERMISSION_META[permissionMode].note}
+              >
+                {permissionMode === 'plan' ? <Shield /> : permissionMode === 'allow' ? <ShieldCheck /> : <Pencil />}
+                <span className="composer-pill-kicker">权限</span>{approvedPlan && permissionMode !== 'plan' ? '按已批准的计划' : PERMISSION_META[permissionMode].label}
+                <ChevronDown aria-hidden />
+              </button>
+              {composerMenu === 'permission' && (
+                <div className="composer-menu" data-composer-menu role="menu" aria-label="权限菜单">
+                  <div className="composer-menu-head">执行权限</div>
+                  {(['allow', 'confirm', 'plan'] as PermissionMode[]).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={permissionMode === mode}
+                      className={`composer-menu-item${permissionMode === mode ? ' on' : ''}`}
+                      onClick={() => { setPermissionMode(mode); setComposerMenu(null) }}
+                    >
+                      <span><b>{PERMISSION_META[mode].label}</b><small>{PERMISSION_META[mode].note}</small></span>
+                      {permissionMode === mode && <Check aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="composer-menu-anchor">
+              <button
+                type="button"
+                className={`strip-chip composer-pill${selectedSkill ? ' accent' : ''}${composerMenu === 'skill' ? ' open' : ''}`}
+                data-composer-menu-trigger
+                aria-haspopup="menu"
+                aria-expanded={composerMenu === 'skill'}
+                onClick={() => setComposerMenu(menu => menu === 'skill' ? null : 'skill')}
+                data-tip={selectedSkill ? `正在使用技能：${selectedSkillMeta?.title || selectedSkill}（点这里取消或换一个）` : '选择一个技能：模型会先调用 load_skill 读取步骤，再按步骤执行；也可在输入框输入 / 技能名 快速启用'}
+              >
+                <Sparkles />{selectedSkill
+                  ? <>技能 · <span className="skill-pill-name">{selectedSkillMeta?.title || selectedSkill}</span></>
+                  : '技能'}<ChevronDown aria-hidden />
+              </button>
+              {composerMenu === 'skill' && (
+                <div className="composer-menu composer-menu-wide" data-composer-menu role="menu" aria-label="技能菜单">
+                  <div className="composer-menu-head">技能 · 输入 / 名称 可快速启用</div>
+                  {skills.length === 0 ? (
+                    <div className="composer-menu-empty">当前工作区还没有可用技能。可在工作区的 <code>.tianshu/skills/&lt;名字&gt;/SKILL.md</code> 放自己的技能。</div>
+                  ) : (
+                    <>
+                      {(['builtin', 'workspace'] as const).map(source => {
+                        const group = skills.filter(skill => skill.source === source)
+                        if (group.length === 0) return null
+                        return (
+                          <div key={source} className="composer-menu-group">
+                            <div className="composer-menu-sub">{source === 'builtin' ? '内置技能' : '工作区技能'}</div>
+                            {group.map(skill => (
+                              <button
+                                key={`${source}-${skill.name}`}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={selectedSkill === skill.name}
+                                className={`composer-menu-item${selectedSkill === skill.name ? ' on' : ''}`}
+                                onClick={() => { setSelectedSkill(prev => prev === skill.name ? '' : skill.name); setComposerMenu(null) }}
+                              >
+                                <span><b>{skill.title || skill.name}</b><small>{skill.slash ? `/${skill.slash} · ` : ''}{skill.category ? `${skill.category} · ` : ''}{skill.description}</small></span>
+                                {selectedSkill === skill.name && <Check aria-hidden />}
+                              </button>
+                            ))}
+                          </div>
+                        )
+                      })}
+                      {selectedSkill && (
+                        <button type="button" role="menuitem" className="composer-menu-item" onClick={() => { setSelectedSkill(''); setComposerMenu(null) }}>
+                          <span><b>不使用技能</b><small>清掉当前已选技能</small></span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="composer-menu-anchor">
+              <button
+                type="button"
+                className={`strip-chip composer-pill plugin${composerMenu === 'plugin' ? ' open' : ''}`}
+                data-composer-menu-trigger
+                aria-haspopup="menu"
+                aria-expanded={composerMenu === 'plugin'}
+                onClick={() => setComposerMenu(menu => menu === 'plugin' ? null : 'plugin')}
+                data-tip="插件入口（占位）：外部工具接入还在路上"
+              >
+                <Plug />插件<ChevronDown aria-hidden />
+              </button>
+              {composerMenu === 'plugin' && (
+                <div className="composer-menu" data-composer-menu role="menu" aria-label="插件菜单">
+                  <div className="composer-menu-head">插件</div>
+                  <div className="composer-menu-empty">插件入口先占个位：当前版本支持内置技能与工作区技能（<code>.tianshu/skills</code>），外部工具 / MCP 接入还在路上。</div>
+                </div>
+              )}
+            </div>
+            {images.length > 0 && (
+              <span className="strip-chip" data-tip={`已附 ${images.length} 张图；点左上角 ＋ 继续加`}>已附 {images.length} 张图</span>
             )}
             {subtasks.some(item => item.status === 'running') && (
               <span className="strip-chip accent" data-tip="子任务在跑。推理是一次一份，多个子体排队是正常现象">
@@ -1761,25 +2111,68 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               </span>
             )}
             <span className="grow" />
-            {boundModel.length === 0 && loaded.length > 1 ? (
-              <select
-                className="strip-chip"
-                data-guide="chat-model"
-                value={chosenModel}
-                onChange={e => setChosenModel(e.target.value)}
-                aria-label="从已启动的模型里选一份"
-                data-tip={`本机同时驻留了 ${loaded.length} 份模型，先指定这个会话用哪一份`}
-              >
-                <option value="">选择已启动的模型…</option>
-                {loaded.map(name => <option key={name} value={name}>{name}</option>)}
-              </select>
-            ) : (
-              <button type="button" className={`strip-chip ${boundModel ? 'locked' : 'warn'}`} data-guide="chat-model" onClick={event => onOpenModels(event.currentTarget)} data-tip={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}>
-                <Lock />{chipLabel}
-              </button>
-            )}
-            <span className="strip-num" data-tip="已输入字数 / 上下文预算">{input.length} / {contextBudget}</span>
-            <button className="send-btn" disabled={!canSend} onClick={() => void send()} aria-label="发送"><ArrowUp /></button>
+            <div className="composer-end">
+              <div className="composer-menu-anchor composer-model-anchor">
+                <button
+                  type="button"
+                  className={`composer-model-btn${boundModel ? '' : ' warn'}`}
+                  data-guide="chat-model"
+                  data-composer-menu-trigger
+                  aria-haspopup="menu"
+                  aria-expanded={composerMenu === 'model'}
+                  onClick={() => setComposerMenu(menu => menu === 'model' ? null : 'model')}
+                  data-tip={boundModel ? `本会话绑定 ${boundModel}。换模型要去「我的模型」关掉当前这份再启动，旧会话不跟着换` : '模型要先启动才能发消息'}
+                >
+                  {boundModel ? <Lock aria-hidden /> : null}
+                  <span className="composer-model-name">{boundModel || (loaded.length > 1 && !chosenModel ? '选择模型' : chipLabel)}</span>
+                  <span className="composer-effort-tag">{EFFORT_LABELS[effort]}<ChevronRight aria-hidden /></span>
+                </button>
+                {composerMenu === 'model' && (
+                  <div className="composer-menu composer-menu-wide composer-menu-right" data-composer-menu role="menu" aria-label="模型与推理档位">
+                    <div className="composer-menu-head">模型</div>
+                    {boundModel.length === 0 && loaded.length > 1 ? (
+                      <>
+                        <div className="composer-menu-sub">选择已启动的模型（本机同时驻留 {loaded.length} 份）</div>
+                        {loaded.map(name => (
+                          <button
+                            key={name}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={chosenModel === name}
+                            className={`composer-menu-item${chosenModel === name ? ' on' : ''}`}
+                            onClick={() => { setChosenModel(name); setComposerMenu(null) }}
+                          >
+                            <span><b>{name}</b></span>
+                            {chosenModel === name && <Check aria-hidden />}
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <button type="button" role="menuitem" className="composer-menu-item" onClick={() => { setComposerMenu(null); onOpenModels() }}>
+                        <span><b>{chipLabel}</b><small>去「我的模型」启动 / 切换模型</small></span>
+                      </button>
+                    )}
+                    <div className="composer-menu-head" style={{ marginTop: 6 }}>推理档位</div>
+                    <div className="composer-menu-sub">映射为这一轮的执行预算；安全规则与确认档位不受影响</div>
+                    {(['fast', 'balanced', 'high'] as EffortLevel[]).map(level => (
+                      <button
+                        key={level}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={effort === level}
+                        className={`composer-menu-item${effort === level ? ' on' : ''}`}
+                        onClick={() => { setEffort(level); setComposerMenu(null) }}
+                      >
+                        <span><b>{EFFORT_LABELS[level]}</b><small>{EFFORT_NOTES[level]}</small></span>
+                        {effort === level && <Check aria-hidden />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <span className="strip-num" data-tip="已输入字数 / 上下文预算">{input.length} / {contextBudget}</span>
+              <button className="send-btn" disabled={!canSend} onClick={() => void send()} aria-label="发送"><ArrowUp /></button>
+            </div>
           </div>
         </div>
       </section>
@@ -1829,7 +2222,20 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           <button className="btn ghost icon sm" data-tip="收起右栏" aria-label="收起右栏" onClick={closeInspector}><PanelRightClose /></button>
         </div>
 
-        {rightView === 'workspace' && <WorkspacePanel active toast={toast} tasks={subtasks} goal={goal} />}
+        {rightView === 'workspace' && (
+          <WorkspacePanel
+            active
+            ready={workspaceReady}
+            sessionId={activeId}
+            sessionWorkspace={active?.workspace || ''}
+            workspaceEpoch={workspaceEpoch}
+            toast={toast}
+            tasks={subtasks}
+            goal={goal}
+            ensureSession={ensureSessionForWorkspace}
+            onWorkspaceChanged={handleWorkspaceChanged}
+          />
+        )}
         {rightView === 'memory' && (
           <section className="inspector-card">
             <div className="inspector-title">记忆</div>

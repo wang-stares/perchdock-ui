@@ -281,13 +281,8 @@ export function App() {
   // 主题结算：system 跟系统偏好，scheduled 按本地时间；界面与原生标题栏都读这一个值。
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
     effectiveTheme(settings.theme, settings.themeLightAt, settings.themeDarkAt))
-  // 当前 agent 形态放在 App：左上角切它，会话页与对话都跟着换（3.x 把它藏在会话页的输入框旁）。
-  const [agent, setAgentState] = useState<AgentProfileId>(() => {
-    if (settings.defaultAgentMode === 'office' || settings.defaultAgentMode === 'code') {
-      return settings.defaultAgentMode
-    }
-    try { return localStorage.getItem('perchdock.agent') === 'office' ? 'office' : 'code' } catch { return 'code' }
-  })
+  // 5.1.0 起只有统一 Agent：办公与编程合并，不再有形态切换，所有会话回到同一张列表。
+  const agent: AgentProfileId = 'agent'
   const [hardware, setHardware] = useState<HardwareProfile | null>(null)
   const [jobs, setJobs] = useState<DownloadJob[]>([])
   const [backend, setBackend] = useState('本地推理')
@@ -319,8 +314,6 @@ export function App() {
   const previousJobs = useRef<DownloadJob[]>([])
   const jobsSignature = useRef('')
   const startupPageApplied = useRef(false)
-  const agentDefaultApplied = useRef(false)
-  const agentUserSelected = useRef(false)
 
   /** 自动检查的展示口径：只在真有可安装更新时亮横幅；忽略/延后的版本不反复弹。 */
   const acceptUpdateCheck = useCallback((check: UpdateCheck) => {
@@ -355,17 +348,6 @@ export function App() {
     if (next !== target()) jump(next)
   }, [ready, settings.startupPage, target, jump])
 
-  // 固定形态只在启动时结算一次；设置页里改「默认 Agent」留给下一次启动。
-  useEffect(() => {
-    if (!ready || agentDefaultApplied.current) return
-    agentDefaultApplied.current = true
-    if (agentUserSelected.current) return
-    if (settings.defaultAgentMode === 'office' || settings.defaultAgentMode === 'code') {
-      setAgentState(settings.defaultAgentMode)
-    }
-  }, [ready, settings.defaultAgentMode])
-
-
   // 动效开关只有一个：开 = 换页入场 + 浮层动画，关 = 全部直接切换；不跟随系统「减少动态效果」。
   const motion = motionOn(settings.motion)
   useLayoutEffect(() => { setMotionEnabled(motion) }, [motion])
@@ -381,14 +363,6 @@ export function App() {
 
   const openLibrary = useCallback((origin?: HTMLElement | null) => goPage('library', origin), [goPage])
   const openModels = useCallback((origin?: HTMLElement | null) => goPage('models', origin), [goPage])
-
-  function setAgent(next: AgentProfileId) {
-    if (next === agent) return
-    agentUserSelected.current = true
-    setAgentState(next)
-    try { localStorage.setItem('perchdock.agent', next) } catch { /* 隐私模式忽略 */ }
-    toast(next === 'office' ? '已切到办公 agent：只读写工作区，不执行命令' : '已切到编程 agent：可按白名单执行命令，每次都要你点头')
-  }
 
   const toast = useCallback((message: string) => {
     setToastText(message)
@@ -792,12 +766,6 @@ export function App() {
     setUpdateCheck(null)
   }, [])
 
-  const openUpdateSettings = useCallback(() => {
-    setUpdateCheck(null)
-    setSettingsJump({ section: 'update', id: Date.now() })
-    goPage('settings')
-  }, [goPage])
-
   const openReleaseNotes = useCallback(() => {
     setUpdateCheck(null)
     setSettingsJump({ section: 'updates', id: Date.now() })
@@ -871,7 +839,7 @@ export function App() {
       <div className="ambient" aria-hidden>
         <i /><i /><i />
       </div>
-      <TitleBar page={page} agent={agent} onAgent={setAgent} />
+      <TitleBar page={page} />
       {ready && (
         <div className="workspace" data-nav={navExpanded ? 'open' : 'closed'}>
           <CapsuleNav page={page} onNavigate={goPage} runningDownloads={running} backend={backend} expanded={navExpanded} onToggle={toggleNav} />
@@ -895,7 +863,6 @@ export function App() {
         check={ready && splashDone ? updateCheck : null}
         announce={settings.announceChanges}
         onDismiss={dismissUpdate}
-        onOpenSettings={openUpdateSettings}
         onOpenReleaseNotes={openReleaseNotes}
         onMessage={toast}
         onSnooze={snoozeUpdate}

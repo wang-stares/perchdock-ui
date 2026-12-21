@@ -261,13 +261,12 @@ function InstallConfirm({ busy, onConfirm, onCancel }: {
 
 /** 启动时检测到新版本后的轻提示：进度、暂停/继续、重启升级都在横幅里完成，细节进设置页。
  *  ref 与 inert 给外层的浮层编排用（入场 / 退场动画挂在根上，退场期间不可点）。 */
-export function UpdateBanner({ ref, inert = false, announce = true, check, onDismiss, onOpenSettings, onOpenReleaseNotes, onMessage, onSnooze, onEnableQuitInstall, autoInstallOnQuit = true, forced = false }: {
+export function UpdateBanner({ ref, inert = false, announce = true, check, onDismiss, onOpenReleaseNotes, onMessage, onSnooze, onEnableQuitInstall, autoInstallOnQuit = true, forced = false }: {
   ref?: Ref<HTMLDivElement>
   inert?: boolean
   announce?: boolean
   check: UpdateCheck
   onDismiss: () => void
-  onOpenSettings: () => void
   onOpenReleaseNotes?: () => void
   onMessage?: (text: string) => void
   onSnooze?: (hours: number) => void
@@ -340,11 +339,9 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
           </div>
           <div className="update-banner-sub">
             当前 v{check.currentVersion}
-            {deltaReady && download
-              ? ` · 增量包 ${formatBytes(download.totalBytes)}`
+            {ready && download
+              ? ` · 更新包 ${formatBytes(download.totalBytes)}`
               : check.asset ? ` · 安装包 ${formatBytes(check.asset.size)}` : ''}
-            {ready ? (autoInstallOnQuit && !deltaReady ? ' · 重启或退出应用都会完成升级' : deltaReady ? ' · 重启后按增量升级' : ' · 重启即可完成升级') : ''}
-            {ready && download?.signed ? ' · 已签名' : ''}
             {forced && !ready ? ' · 当前版本太低，这版发布后不再提供旧版支持' : ''}
           </div>
         </div>
@@ -421,20 +418,9 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
                 )}
               </>
             ) : (
-              <>
-                <button type="button" className="btn primary sm" disabled={busy} onClick={() => setConfirming(true)}>
-                  <Check aria-hidden />{deltaReady ? '重启并按增量升级' : '重启并升级'}
-                </button>
-                <button type="button" className="btn ghost sm" onClick={() => void reveal()}>
-                  {deltaReady ? '增量文件' : '安装包'}
-                </button>
-                {deltaReady && (
-                  <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void start(true)}>
-                    <Download aria-hidden />下载完整包
-                  </button>
-                )}
-                {onSnooze && <button type="button" className="btn ghost sm" onClick={() => onSnooze(24)}>24 小时后</button>}
-              </>
+              <button type="button" className="btn primary sm" disabled={busy} onClick={() => setConfirming(true)}>
+                <Check aria-hidden />重启并升级
+              </button>
             )
           ) : paused ? (
             <button type="button" className="btn primary sm" disabled={busy} onClick={() => void start()}>
@@ -475,9 +461,9 @@ export function UpdateBanner({ ref, inert = false, announce = true, check, onDis
               <Megaphone aria-hidden />更新公告
             </button>
           )}
-          <button type="button" className="btn ghost sm" onClick={onOpenSettings}>
-            <ExternalLink aria-hidden />详情
-          </button>
+          {ready && !blocked && !installError && onSnooze && (
+            <button type="button" className="btn ghost sm" onClick={() => onSnooze(24)}>稍后</button>
+          )}
         </div>
       )}
     </div>

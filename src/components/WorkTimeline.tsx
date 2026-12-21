@@ -8,6 +8,7 @@ const toolLabels: Record<string, string> = {
   list_directory: '已浏览目录',
   read_file: '已读取',
   search_files: '已搜索',
+  find_files: '已查找文件',
   lsp: '已查询语言服务',
   write_file: '已写入文件',
   replace_in_file: '已编辑文件',
@@ -50,6 +51,7 @@ function ToolIcon({ name, status }: { name: string; status: AgentToolStatus }) {
     case 'read_file': return <BookOpen size={size} />
     case 'list_directory': return <FolderTree size={size} />
     case 'search_files': return <Search size={size} />
+    case 'find_files': return <Search size={size} />
     case 'run_command': return <Terminal size={size} />
     case 'job_output': return <FileText size={size} />
     case 'job_stop': return <CircleStop size={size} />

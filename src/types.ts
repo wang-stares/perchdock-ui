@@ -2,8 +2,8 @@ export type PageKey = 'library' | 'models' | 'chat' | 'downloads' | 'settings'
 /** 主导航的固定顺序：换页时镜头按它在轨道上的先后决定往哪边走，标题栏页名条带也按它排。 */
 export const pageKeys: readonly PageKey[] = ['library', 'models', 'chat', 'downloads', 'settings']
 
-/** 代理形态：办公与编程。切形态等于切一个 agent（工具集、预算与工作法都不同），差异在 `AgentProfile` 一处表达。 */
-export type AgentProfileId = 'office' | 'code'
+/** 代理形态：5.1.0 起只有统一 Agent（办公与编程已合并），旧的 office / code 值只作兼容读入，不再发给后端做区分。 */
+export type AgentProfileId = 'agent'
 
 export interface HardwareProfile {
   ramBytes: number
@@ -157,7 +157,7 @@ export interface DownloadJob {
 }
 
 export interface StoredTurn { role: number; content: string; thinking: string; aborted?: boolean }
-export interface StoredSession { id: string; title: string; createdAt: string; updatedAt: string; turns: StoredTurn[]; model: string; pinned?: boolean; archived?: boolean }
+export interface StoredSession { id: string; title: string; createdAt: string; updatedAt: string; turns: StoredTurn[]; model: string; pinned?: boolean; archived?: boolean; /** 会话自己的工作区；空串 = 跟随默认工作区 */ workspace?: string }
 /** 会话导出包络：version 单独写，后面加字段时旧导入器仍能认。 */
 export interface SessionExport { format: string; version: number; exportedAt: string; session: StoredSession }
 
@@ -612,7 +612,23 @@ export interface WorkspaceFile {
   note: string
   dataUrl?: string
 }
-export interface WorkspaceInfo { root: string; exists: boolean; bytes: number; files: number; folders: number; sizeLabel: string }
+export interface WorkspaceInfo {
+  root: string
+  defaultRoot: string
+  builtInDefaultRoot: string
+  isDefault: boolean
+  defaultIsBuiltIn: boolean
+  exists: boolean
+  bytes: number
+  files: number
+  folders: number
+  sizeLabel: string
+  defaultExists: boolean
+  defaultBytes: number
+  defaultFiles: number
+  defaultFolders: number
+  defaultSizeLabel: string
+}
 /** 工作区监听：revision 只增不减；changed 只是最近变过的相对路径提示。 */
 export interface WorkspaceRevision { revision: number; changed: string[] }
 export interface WorkspaceChangeRow { relativePath: string; action: string; actionLabel: string; reversible: boolean; checkpointId: string; bytes: number; at: string; tool: string; sessionId: string }
@@ -637,6 +653,17 @@ export interface AgentMemorySessionInfo {
   changed: string[]
   commands: string[]
   deadEnds: string[]
+}
+
+export interface AgentSkillInfo {
+  name: string
+  title?: string
+  description: string
+  category?: string
+  slash?: string
+  triggers?: string[]
+  source: 'builtin' | 'workspace'
+  path: string
 }
 
 export interface AgentMemoryInfo {

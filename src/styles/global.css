@@ -129,6 +129,7 @@ a { color: inherit; text-decoration: none; }
   background: transparent;
 }
 .titlebar[data-tauri-drag-region] { cursor: default; }
+.titlebar .titlebar-spacer { min-width: 0; }
 .titlebar .titlebar-agents { position: relative; justify-self: start; height: 30px; padding: var(--sp-1); border-radius: var(--radius-sm); gap: var(--sp-1); }
 /* 白色滑块是独立一层：位置由 --seg-index 驱动，拖动时 --seg-drag 让它在两格之间跟手（松手再归位）。
    同胶囊气泡一样动 left 不动 transform：透明窗口下合成层位移动画会留下残影。 */
@@ -941,6 +942,13 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-switch button.on { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-sm); }
 .ws-switch button svg { width: 13px; height: 13px; }
 .workspace-panel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); margin-bottom: var(--sp-4); background: var(--surface); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }
+.ws-root { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ws-root-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ws-root-line > svg { width: 14px; height: 14px; flex: none; color: var(--text-2); }
+.ws-root-line .chip { flex: none; }
+.ws-root-label { flex: 1; min-width: 0; font-size: var(--fs-meta); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-root-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.ws-root-actions .btn { flex: 1 1 0; min-width: 0; padding: 0 var(--sp-3); white-space: nowrap; }
 .ws-tabs { display: flex; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--radius-sm); background: var(--surface-soft);
   /* 窄面板里五个等分 flex 项各只有 ~56px：图标+三字标签放不下就折进 26px 定高，
      界面上就成了「文/件」「预/览」竖排（第 18 轮量到 52×26，对比概览那组 63×28）。
@@ -1680,7 +1688,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
   display: flex; flex-direction: column; gap: 1px; padding: var(--sp-2);
   border-radius: var(--radius); background: var(--surface-raised);
   box-shadow: var(--shadow-md), inset 0 0 0 1px var(--line);
-  max-height: 240px; overflow: auto;
+  max-height: 260px; overflow: auto;
 }
 /* 菜单是「点一下就出现」的东西：进场和浮层同一档（130ms 淡入 + 6px 上浮），
    退场直接卸载——菜单关掉多半是因为点了别处，再演一遍只会挡路。 */
@@ -1688,6 +1696,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
 @keyframes cmd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 [data-motion="off"] .cmd-menu { animation: none; }
 .cmd-item {
+  flex: none;
   display: flex; align-items: center; gap: var(--sp-4); width: 100%;
   padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--radius-xs);
   background: transparent; text-align: left; cursor: pointer;
@@ -2575,3 +2584,134 @@ button.strip-chip:hover { background: var(--surface-hover); }
 [data-motion="off"] .settings-page-link svg,
 [data-motion="off"] .settings-tab svg,
 [data-motion="off"] .settings-advanced > summary svg { transition: none; }
+
+/* ── 5.1.0-beta.4 输入区底栏：胶囊化工作条；5.1.0-beta.7 起分层区分 ──────
+   菜单钮 = 带底色与细描边的独立按钮；权限 = 绿 / 橙 / 蓝语义色状态 chip。
+   模式切换放在会话头部，底栏在任务 / 纯对话下保持同一组控件，不再随模式变长短。 */
+.composer-foot { position: relative; align-items: center; gap: 4px; row-gap: 6px; }
+.composer-foot .composer-icon-btn {
+  width: 26px; height: 26px; flex: none; display: grid; place-items: center;
+  border-radius: var(--radius-pill); color: var(--text-2);
+  background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line);
+}
+.composer-foot .composer-icon-btn:hover { background: var(--surface-hover); color: var(--text); }
+.composer-foot .composer-icon-btn svg { width: 16px; height: 16px; }
+.chat-head-actions .chat-mode-switch {
+  position: relative; touch-action: none;
+  height: 30px; padding: 2px; gap: 2px; flex: none; border-radius: var(--radius-pill);
+  background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line);
+}
+.chat-mode-switch .chat-mode-thumb {
+  position: absolute; left: var(--pill-x, 0px); top: var(--pill-y, 0px);
+  width: var(--pill-w, 0px); height: var(--pill-h, 0px);
+  border-radius: var(--radius-pill); background: var(--accent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  pointer-events: none; opacity: 0;
+}
+.chat-mode-switch.is-ready .chat-mode-thumb {
+  opacity: 1;
+  transition: left var(--dur-3) var(--ease-spring), top var(--dur-3) var(--ease-spring),
+    width var(--dur-3) var(--ease-out), height var(--dur-3) var(--ease-out);
+}
+.chat-mode-switch.is-dragging .chat-mode-thumb {
+  transition: none; background: var(--surface-raised);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
+}
+[data-motion="off"] .chat-mode-switch .chat-mode-thumb { transition: none; }
+.chat-mode-switch button {
+  position: relative; z-index: 1; touch-action: none; user-select: none;
+  height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: var(--radius-pill); color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold);
+}
+.chat-mode-switch button svg { width: 13px; height: 13px; flex: none; }
+.chat-mode-switch button:hover:not(.on):not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.chat-mode-switch button.on { background: transparent; color: var(--on-accent); box-shadow: none; }
+.chat-mode-switch:not(.is-ready) button.on { background: var(--accent); box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.chat-mode-switch button.on svg { opacity: .95; }
+.chat-mode-switch button:disabled { opacity: .55; cursor: default; }
+.chat-mode-switch.is-dragging { cursor: grabbing; }
+.chat-mode-switch.is-dragging button { pointer-events: none; }
+.chat-mode-switch.is-dragging button.on { color: var(--text); }
+.chat-mode-switch.is-dragging button.is-drop { color: var(--accent-text); }
+.chat-mode-switch.is-dragging button.is-drop svg { opacity: 1; }
+.composer-foot .composer-pill {
+  height: 28px; padding: 0 7px; gap: 4px; border-radius: var(--radius-pill);
+  background: var(--surface-soft); color: var(--text-2); font-weight: var(--fw-semibold);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.composer-foot .composer-pill:hover { background: var(--surface-hover); color: var(--text); }
+.composer-foot .composer-pill.open { background: var(--surface-hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.composer-foot .composer-pill.safe { background: var(--success-soft); color: var(--success); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 28%, transparent); }
+.composer-foot .composer-pill.safe:hover { background: var(--success-soft); color: var(--success); filter: brightness(.97); }
+.composer-foot .composer-pill.confirm { background: var(--warn-soft); color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent); }
+.composer-foot .composer-pill.confirm:hover { background: var(--warn-soft); color: var(--warn); filter: brightness(.97); }
+.composer-foot .composer-pill.plan { background: var(--accent-softer); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.composer-foot .composer-pill.plan:hover { background: var(--accent-softer); color: var(--accent-text); filter: brightness(.98); }
+.composer-foot .composer-pill.accent { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.composer-foot .composer-pill.accent:hover { background: var(--accent-soft); color: var(--accent-text); filter: brightness(.98); }
+.composer-foot .composer-pill.open { filter: brightness(.95); }
+.composer-foot .composer-pill svg { width: 13px; height: 13px; flex: none; }
+.composer-foot .composer-pill > svg:last-child { opacity: .6; margin-left: -2px; }
+.composer-foot .composer-pill-kicker {
+  padding-right: 4px; margin-right: -3px; border-right: 1px solid color-mix(in srgb, currentColor 26%, transparent);
+  font-size: 10px; font-weight: var(--fw-semibold); opacity: .78;
+}
+.composer-menu-anchor { position: relative; display: inline-flex; align-items: center; }
+.composer-foot .composer-end { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.composer-menu-anchor.composer-model-anchor { margin-left: 2px; }
+.composer-foot .composer-model-btn {
+  height: 28px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px;
+  border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold); max-width: 320px;
+}
+.composer-foot .composer-model-btn:hover { background: var(--surface-hover); color: var(--text); }
+.composer-foot .composer-model-btn.warn { color: var(--warn); background: var(--warn-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent); }
+.composer-foot .composer-model-btn > svg { width: 11px; height: 11px; flex: none; opacity: .7; }
+.composer-model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-effort-tag { display: inline-flex; align-items: center; gap: 1px; padding-left: 5px; border-left: 1px solid var(--line); color: var(--text-3); font-weight: var(--fw-medium); flex: none; }
+.composer-effort-tag svg { width: 11px; height: 11px; opacity: 0.6; }
+.composer-menu {
+  position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 40;
+  min-width: 230px; max-width: min(330px, 78vw); padding: 6px;
+  display: flex; flex-direction: column; gap: 1px;
+  border-radius: var(--radius); background: var(--surface-raised);
+  box-shadow: var(--shadow-md), inset 0 0 0 1px var(--line);
+  max-height: min(420px, 60vh); overflow-y: auto;
+}
+.composer-menu-wide { min-width: 280px; max-width: min(360px, 82vw); }
+.composer-menu-right { left: auto; right: 0; }
+.composer-menu-head { padding: 5px 9px 3px; font-size: 11px; font-weight: var(--fw-semibold); letter-spacing: 0.04em; color: var(--text-3); }
+.composer-menu-sub { padding: 5px 9px 3px; font-size: 11px; color: var(--text-3); line-height: 1.45; }
+.composer-menu-group { display: flex; flex-direction: column; gap: 1px; flex: none; }
+.composer-menu-item { flex: none; }
+.skill-pill-name { display: inline-block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.composer-menu-path {
+  margin: 1px 3px 5px; padding: 6px 7px; border-radius: var(--radius-xs);
+  background: var(--surface-soft); color: var(--text-2); font-size: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.composer-menu-empty { padding: 6px 9px 8px; font-size: var(--fs-meta); color: var(--text-2); line-height: 1.55; }
+.composer-menu-empty code { padding: 1px 4px; border-radius: 4px; background: var(--surface-soft); font-size: 11px; }
+.composer-menu-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 8px; border-radius: var(--radius-xs); text-align: left; color: var(--text);
+}
+.composer-menu-item:hover { background: var(--surface-soft); }
+.composer-menu-item.on { background: var(--accent-softer); }
+.composer-menu-item > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.composer-menu-item b { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.composer-menu-item small { font-size: 11px; line-height: 1.45; color: var(--text-3); }
+.composer-menu-item > svg { width: 13px; height: 13px; flex: none; color: var(--accent-text); }
+@media (max-width: 860px) {
+  .composer-foot .composer-pill { padding: 0 7px; }
+  .composer-foot .composer-pill > svg:first-child { display: none; }
+  .chat-mode-switch button { padding: 0 8px; }
+  .composer-foot .composer-model-btn { max-width: 190px; }
+}
+
+/* 1440 常见窗口下让底栏保持清爽：隐藏字数计数，空间不足时由 flex-wrap 自然换行。 */
+@media (max-width: 1500px) {
+  .composer-foot .strip-num { display: none; }
+}
+.composer-foot .grow { min-width: 0; }

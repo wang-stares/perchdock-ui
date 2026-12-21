@@ -10,7 +10,7 @@ import { releaseHistory, releaseHistoryStable, type ReleaseHistoryItem, type Rel
 import { APP_VERSION } from '../version'
 import type {
   AgentMemoryInfo, AppSettings, AutostartState, DiagnosticLogStatus, Edge0State, GpuRuntimeState, HardwareProfile,
-  ModelDirectoryState, ModelSourcesState, PageKey, StorageOverview, UpdateCheck, UpdateOutcome,
+  ModelDirectoryState, ModelSourcesState, PageKey, StorageOverview, UpdateCheck, UpdateOutcome, WorkspaceInfo,
 } from '../types'
 import { formatBytes, formatReleaseDate, noteLines, useUpdateDownload } from '../components/UpdatePanel'
 import { BrandMark } from '../components/BrandMark'
@@ -49,7 +49,6 @@ const BLOCKS = {
   'startup-autostart': '登录自启',
   'chat-input': '输入与显示',
   'chat-reading': '阅读与工作显示',
-  'chat-agent': '默认形态',
   'inference-backend': '后端与设备',
   'inference-gpu': '显卡加速',
   'inference-advanced': '内置推理高级参数',
@@ -75,10 +74,10 @@ type SettingsIcon = (props: { size?: number }) => ReactNode
 const pageMeta: Record<SettingsPageId, { title: string; description: string; icon: SettingsIcon }> = {
   appearance: { title: '外观与主题', description: '主题、色板、材质、版式与强调色；改动立即生效。', icon: ThemeIcon },
   accessibility: { title: '无障碍', description: '为视力、动作、键盘导航和阅读习惯提供辅助选项。', icon: AccessibilityIcon },
-  'chat-input': { title: '对话与输入', description: '发送快捷键与启动时默认的 Agent 形态。', icon: ChatIcon },
+  'chat-input': { title: '对话与输入', description: '发送快捷键。', icon: ChatIcon },
   'chat-reading': { title: '阅读与工作显示', description: '消息、步骤、代码和长文的阅读方式；立即生效。', icon: ChatIcon },
   fonts: { title: '字体库', description: '浏览、下载和上传对话阅读字体；界面仍使用系统字体。', icon: FontIcon },
-  agent: { title: 'Agent 与记忆', description: '联网读取授权，以及本机记忆的概览与清理。', icon: AgentIcon },
+  agent: { title: 'Agent 与记忆', description: '默认工作区、联网读取授权，以及本机记忆的概览与清理。', icon: AgentIcon },
   backend: { title: '后端与设备', description: '推理后端、硬件预算、显卡加速与 Edge0 连接。', icon: ModelIcon },
   recommendations: { title: '模型选择与推荐', description: '量化档位、推荐偏好、评估口径与显存相关的高级策略。', icon: SlidersHorizontal },
   sources: { title: '模型来源', description: '模型目录与下载来源；开关会立即参与搜索和候选过滤。', icon: Download },
@@ -1085,7 +1084,7 @@ function ChatSettings({ settings, onChange, part = 'input', onOpenAccessibility 
   return (
     <>
       <section className="settings-card settings-detail-card">
-        <BlockTitle id="chat-input" hint="发送键立即生效；默认形态在下一次启动时决定左上角选中项。" />
+        <BlockTitle id="chat-input" hint="发送键立即生效；对话阅读区的字号与字体在「对话阅读」页。" />
         <div className="setting-row" id="setting-send-key">
           <div className="setting-copy">
             <div className="setting-name">发送快捷键</div>
@@ -1094,22 +1093,6 @@ function ChatSettings({ settings, onChange, part = 'input', onOpenAccessibility 
           <div className="segmented" role="group" aria-label="发送快捷键">
             <button type="button" aria-pressed={settings.chatSendKey === 'enter'} className={settings.chatSendKey === 'enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'enter' })}>Enter</button>
             <button type="button" aria-pressed={settings.chatSendKey === 'ctrl-enter'} className={settings.chatSendKey === 'ctrl-enter' ? 'active' : ''} onClick={() => onChange({ chatSendKey: 'ctrl-enter' })}>Ctrl+Enter</button>
-          </div>
-        </div>
-      </section>
-      <section className="settings-card settings-detail-card">
-        <BlockTitle id="chat-agent" hint="标题栏左上角的当前选择仍以本次会话为准。" />
-        <div className="setting-row" id="setting-default-agent">
-          <div className="setting-copy">
-            <div className="setting-name">启动时默认 Agent</div>
-            <div className="setting-desc">沿用上次选择，或每次启动固定为办公 / 编程。办公只读写工作区，不执行命令；编程仍要逐次确认命令。</div>
-          </div>
-          <div className="segmented" role="group" aria-label="启动时默认 Agent">
-            {(['last', 'office', 'code'] as const).map(value => (
-              <button key={value} type="button" aria-pressed={settings.defaultAgentMode === value} className={settings.defaultAgentMode === value ? 'active' : ''} onClick={() => onChange({ defaultAgentMode: value })}>
-                {value === 'last' ? '上次' : value === 'office' ? '办公' : '编程'}
-              </button>
-            ))}
           </div>
         </div>
       </section>
@@ -2337,11 +2320,40 @@ function AgentSettings({ settings, onChange }: {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null)
+  const [workspaceDraft, setWorkspaceDraft] = useState('')
+  const [workspaceBusy, setWorkspaceBusy] = useState(false)
 
   function loadMemory() {
     void agentApi.memory().then(setMemory).catch(() => setNote('读取记忆失败，稍后重试。'))
   }
-  useEffect(loadMemory, [])
+  function loadWorkspace() {
+    void api.workspaceInfo().then(info => {
+      setWorkspaceInfo(info)
+      // 输入框里只放自定义的默认工作区；仍是应用自带目录时留空，按占位符提示。
+      setWorkspaceDraft(info.defaultIsBuiltIn ? '' : info.defaultRoot)
+    }).catch(() => { /* 读不到目录信息不影响其它设置 */ })
+  }
+  useEffect(() => { loadMemory(); loadWorkspace() }, [])
+
+  async function applyWorkspace(path: string) {
+    setWorkspaceBusy(true)
+    setNote('')
+    try {
+      const result = await api.workspaceSetRoot(path.trim())
+      if (!result.ok) {
+        setNote(result.error || '设置默认工作区失败')
+        return
+      }
+      setNote(path.trim() ? `默认工作区已设为 ${result.root}；新会话会使用这个目录。` : `已恢复默认工作区：${result.root}`)
+      loadWorkspace()
+      loadMemory()
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : '设置默认工作区失败')
+    } finally {
+      setWorkspaceBusy(false)
+    }
+  }
 
   async function clearAll() {
     setConfirmClear(false)
@@ -2365,6 +2377,51 @@ function AgentSettings({ settings, onChange }: {
   return (
     <>
       <section className="settings-card settings-detail-card">
+        <div className="sources-head" id="agent-workspace-title">
+          <div>
+            <div className="setting-name">默认工作区</div>
+            <div className="setting-desc">
+              新会话和没有单独指定工作区的会话默认使用这个文件夹；也可以在对话页右栏「工作区」里为每个会话单独选择或新建。统一 Agent 只能读写当前工作区里的文件（越界仍会被拒绝），默认是应用自己的目录，也可以改成任意本地文件夹，例如 <code>D:\Projects\notes</code>。
+            </div>
+          </div>
+          <span className="chip">{workspaceInfo?.defaultIsBuiltIn === false ? '自定义目录' : '默认目录'}</span>
+        </div>
+        <div className="setting-row">
+          <div className="setting-copy">
+            <div className="setting-name">默认工作区目录</div>
+            <div className="setting-desc">
+              <code>{workspaceInfo?.defaultRoot || '%APPDATA%\\PerchDock\\workspace'}</code>
+              {workspaceInfo ? ` · ${workspaceInfo.defaultFiles} 个文件 · ${workspaceInfo.defaultSizeLabel}` : ' · 正在读取…'}
+            </div>
+          </div>
+        </div>
+        <div className="settings-actions">
+          <input
+            className="settings-input"
+            style={{ flex: 1, minWidth: 220 }}
+            value={workspaceDraft}
+            onChange={event => setWorkspaceDraft(event.target.value)}
+            placeholder={workspaceInfo?.builtInDefaultRoot || 'D:\\Projects\\my-notes'}
+            aria-label="默认工作区"
+          />
+          <button type="button" className="btn primary sm" disabled={workspaceBusy} onClick={() => void applyWorkspace(workspaceDraft)}>
+            {workspaceBusy ? '应用中…' : '应用'}
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={workspaceBusy || !workspaceInfo || workspaceInfo.defaultIsBuiltIn}
+            onClick={() => { setWorkspaceDraft(''); void applyWorkspace('') }}
+          >
+            恢复默认
+          </button>
+        </div>
+        <div className="settings-callout">
+          这里改的是默认工作区；已经单独设置过工作区的会话保持原目录。切换前会确认没有任务在运行；清空输入框再点「应用」等同恢复应用自带目录。
+        </div>
+      </section>
+
+      <section className="settings-card settings-detail-card">
         <BlockTitle id="agent-network" />
         <div className="setting-row" id="setting-agent-network">
           <div className="setting-copy">
@@ -2386,7 +2443,7 @@ function AgentSettings({ settings, onChange }: {
         <div className="sources-head" id="agent-memory-title">
           <div>
             <div className="setting-name">本机记忆</div>
-            <div className="setting-desc">当前工作目录：<code>{memory?.workspace || '%APPDATA%\\PerchDock\\workspace'}</code></div>
+            <div className="setting-desc">当前会话工作区：<code>{memory?.workspace || '%APPDATA%\\PerchDock\\workspace'}</code></div>
           </div>
           <span className="chip">{sessions} 份会话记忆</span>
         </div>
@@ -2822,7 +2879,7 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes, saveSet
               </div>
               <div className="update-asset-meta">
                 {deltaReady && download
-                  ? `${formatBytes(download.totalBytes)} · 增量计划已还原`
+                  ? `${formatBytes(download.totalBytes)} · 更新包已准备好`
                   : check.asset ? formatBytes(check.asset.size) : '只有源码或没有资产'}
                 {installerReady && download?.verified ? ' · 已通过 SHA256 校验' : ''}
                 {installerReady && download && !download.verified ? ' · 未完成校验' : ''}
@@ -2856,19 +2913,9 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes, saveSet
                   </button>
                 </>
               ) : ready ? (
-                <>
-                  <button type="button" className="btn primary sm" disabled={busy} onClick={() => setConfirming(true)}>
-                    <Check aria-hidden />{deltaReady ? '重启并按增量升级' : '重启并升级'}
-                  </button>
-                  <button type="button" className="btn ghost sm" onClick={() => void reveal()}>
-                    <FolderOpen aria-hidden />打开文件夹
-                  </button>
-                  {deltaReady && (
-                    <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void start(true)}>
-                      <Download aria-hidden />下载完整包
-                    </button>
-                  )}
-                </>
+                <button type="button" className="btn primary sm" disabled={busy} onClick={() => setConfirming(true)}>
+                  <Check aria-hidden />重启并升级
+                </button>
               ) : paused ? (
                 <button type="button" className="btn primary sm" disabled={busy} onClick={() => void start()}>
                   <Download aria-hidden />继续下载
@@ -3189,13 +3236,13 @@ const searchIndex: SearchEntry[] = [
   { page: 'accessibility', title: '宽松阅读行距', keywords: '无障碍 行距 阅读 正文 公告 宽松', targetId: 'setting-relaxed-text-a11y' },
   { page: 'accessibility', title: '屏幕阅读器播报', keywords: '读屏 aria-live 播报 朗读 无障碍', targetId: 'setting-announce-changes' },
   { page: 'chat-input', title: '发送快捷键', keywords: 'Enter Ctrl 回车 换行 发送 快捷键', targetId: 'setting-send-key' },
-  { page: 'chat-input', title: '启动时默认 Agent', keywords: '默认形态 办公 编程 上次 agent 启动', targetId: 'setting-default-agent' },
   { page: 'chat-reading', title: '对话字号', keywords: '字号 大小 阅读 消息 输入框', targetId: 'setting-chat-font-size' },
   { page: 'chat-reading', title: '工作显示', keywords: '步骤 工具 调用 思考 详细 普通 缩略 展开 折叠 任务', targetId: 'setting-work-display' },
   { page: 'chat-reading', title: '长行自动换行', keywords: '换行 代码 日志 横向滚动 长行', targetId: 'setting-chat-wrap' },
   { page: 'chat-reading', title: '代码块配色', keywords: '代码 语法高亮 浅色 深色 跟随主题', targetId: 'setting-code-theme' },
   { page: 'chat-reading', title: '宽松阅读行距', keywords: '阅读 行距 无障碍 长文', targetId: 'setting-relaxed-text' },
   { page: 'fonts', title: '对话阅读字体与字体库', keywords: '字体 字号 MiSans 宋体 黑体 多语言 下载 预览 上传 ttf otf woff', targetId: 'font-library-title' },
+  { page: 'agent', title: '默认工作区', keywords: '默认工作区 工作目录 工作区 文件夹 路径 本地项目 workspace 根目录 目录 切换 新建', targetId: 'agent-workspace-title' },
   { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
   { page: 'agent', title: '本机记忆与清空', keywords: '记忆 备忘 会话 工作目录 全局 memory 删除', targetId: 'agent-memory-title' },
   { page: 'backend', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动 切换', targetId: 'setting-backend' },

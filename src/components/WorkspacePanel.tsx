@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, ChevronLeft, ExternalLink, File as FileIcon, FolderClosed, Globe, History, Image as ImageIcon, RefreshCw, Search, Square } from 'lucide-react'
 import { agentApi, api } from '../api'
-import type { GoalSnapshot, SubTasksState, WebFetchResult, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
+import { pickNativeFolder } from '../folderDialog'
+import type { GoalSnapshot, StoredSession, SubTasksState, WebFetchResult, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
 
 // 工作区面板（4.0.0 阶段 5）：右栏的「文件 / 预览 / 变更」三块。
 //
@@ -24,12 +25,23 @@ function timeLabel(iso: string) {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-export function WorkspacePanel({ active, toast, tasks, goal }: {
+export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspace, workspaceEpoch, toast, tasks, goal, ensureSession, onWorkspaceChanged }: {
   active: boolean
+  /** 会话切换时先等服务端把当前工作区切到那个会话，切完再读目录，避免读到上一个会话的文件 */
+  ready?: boolean
+  sessionId: string
+  /** 这个会话自己记住的工作区；空串 = 跟随默认工作区 */
+  sessionWorkspace: string
+  /** 工作区切换完成后由父组件自增，面板据此重读当前目录与统计 */
+  workspaceEpoch: number
   toast: (message: string) => void
   /** 本次执行里出现过的子任务（来自 SSE 的 started / ended 帧） */
   tasks: { taskId: string; label: string; status: string; detail: string; ms: number; ok: boolean; phase: string }[]
   goal: GoalSnapshot | null
+  /** 还没有活动会话时，先建一个再设置工作区 */
+  ensureSession?: () => Promise<string>
+  /** 工作区改好后把更新后的会话交回父组件（刷新列表、记忆与目标） */
+  onWorkspaceChanged?: (session: StoredSession) => void
 }) {
   const [tab, setTab] = useState<'files' | 'preview' | 'changes' | 'tasks' | 'web'>('files')
   const [path, setPath] = useState('')
@@ -47,6 +59,9 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState('')
+  const [rootBusy, setRootBusy] = useState(false)
+  // 浏览器预览没有 Tauri dialog 插件：退回一个填写完整路径的小对话框，保证按钮永远能用
+  const [pathPrompt, setPathPrompt] = useState<{ title: string; value: string } | null>(null)
 
   const loadTree = useCallback(async (target: string) => {
     setLoading(true)
@@ -62,15 +77,28 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
   }, [])
 
   useEffect(() => {
-    if (!active) return
-    void loadTree(path)
-    void api.workspaceInfo().then(setInfo).catch(() => { /* 统计取不到不影响列目录 */ })
-  }, [active])
+    if (!active || !ready) return
+    let stopped = false
+    // 换会话 / 换工作区先把上一份目录的展开状态清掉，免得在新工作区里还停在上一个会话的子目录
+    setPath('')
+    setTrail([])
+    setFile(null)
+    setFilter('')
+    setDiff(null)
+    setDiffFor(null)
+    setChanges([])
+    setChangesNote('')
+    setError('')
+    setInfo(null)
+    void loadTree('')
+    void api.workspaceInfo().then(next => { if (!stopped) setInfo(next) }).catch(() => { /* 统计取不到不影响列目录 */ })
+    return () => { stopped = true }
+  }, [active, ready, sessionId, workspaceEpoch, loadTree])
 
   // 文件监听：agent 写文件、重命名、删除后，当前页最迟 2 秒内自己刷新。
   // 只轮询 revision；revision 没变不拉任何内容，避免每 2 秒把整棵树和预览重读一遍。
   useEffect(() => {
-    if (!active || (tab !== 'files' && tab !== 'preview' && tab !== 'changes')) return
+    if (!active || !ready || (tab !== 'files' && tab !== 'preview' && tab !== 'changes')) return
     let stopped = false
     let last = -1
 
@@ -106,12 +134,12 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
     void tick()
     const timer = window.setInterval(() => { void tick() }, 2000)
     return () => { stopped = true; window.clearInterval(timer) }
-  }, [active, tab, path, file?.relativePath])
+  }, [active, ready, sessionId, workspaceEpoch, tab, path, file?.relativePath])
 
   // 任务页打开时每 2 秒对一次登记表：子任务是从内核的另一条执行里跑的，面板只能看登记，不能自己算。
   // 内容没变就保留原数组，避免每 2 秒把整块任务面板重渲染一次。
   useEffect(() => {
-    if (!active || tab !== 'tasks') return
+    if (!active || !ready || tab !== 'tasks') return
     let stopped = false
     const pull = () => {
       void agentApi.subtasks().then(value => {
@@ -122,7 +150,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
     pull()
     const timer = window.setInterval(pull, 2000)
     return () => { stopped = true; window.clearInterval(timer) }
-  }, [active, tab])
+  }, [active, ready, sessionId, workspaceEpoch, tab])
 
   async function stop(taskId: string) {
     try {
@@ -132,6 +160,78 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
     } catch (e) {
       toast(e instanceof Error ? e.message : '停止失败')
     }
+  }
+
+  async function applyWorkspaceRoot(target: string): Promise<boolean> {
+    setRootBusy(true)
+    setError('')
+    try {
+      const sid = sessionId || (ensureSession ? await ensureSession() : '')
+      if (!sid) { toast('先新建或打开一个会话，再设置工作区'); return false }
+      const result = await api.setSessionWorkspace(sid, target)
+      if (!result.ok) {
+        const message = result.error || '切换工作区失败'
+        setError(message)
+        toast(message)
+        return false
+      }
+      setPathPrompt(null)
+      setPath('')
+      setTrail([])
+      setFile(null)
+      setFilter('')
+      setDiff(null)
+      setDiffFor(null)
+      if (result.session && onWorkspaceChanged) {
+        // 父组件自增 epoch，会触发上面的 effect 重读目录与统计（不在两处各刷一遍）
+        onWorkspaceChanged(result.session)
+      } else {
+        const nextInfo = await api.workspaceInfo().catch(() => null)
+        if (nextInfo) setInfo(nextInfo)
+        void loadTree('')
+      }
+      toast(`当前会话的工作区已切换到 ${result.root}`)
+      return true
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '切换工作区失败'
+      setError(message)
+      toast(message)
+      return false
+    } finally {
+      setRootBusy(false)
+    }
+  }
+
+  async function chooseFolder(kind: 'pick' | 'new') {
+    if (rootBusy) return
+    setError('')
+    const title = kind === 'new' ? '新建或选择工作区文件夹' : '选择当前会话的工作区文件夹'
+    const picked = await pickNativeFolder(title, info?.root)
+    if (picked.supported) {
+      if (picked.path) void applyWorkspaceRoot(picked.path)
+      return
+    }
+    setPathPrompt({ title, value: sessionWorkspace || info?.root || '' })
+  }
+
+  // 对话页底栏的「项目」从外面触发同一个选择 / 新建文件夹入口：共用原生对话框与回退输入框。
+  const chooseFolderRef = useRef(chooseFolder)
+  chooseFolderRef.current = chooseFolder
+  useEffect(() => {
+    const onChoose = (event: Event) => {
+      if (!active || !ready) return
+      const kind = (event as CustomEvent<string>).detail === 'new' ? 'new' : 'pick'
+      void chooseFolderRef.current(kind)
+    }
+    window.addEventListener('perchdock:workspace-choose', onChoose)
+    return () => window.removeEventListener('perchdock:workspace-choose', onChoose)
+  }, [active, ready])
+
+  async function submitPathPrompt() {
+    if (!pathPrompt || rootBusy) return
+    const value = pathPrompt.value.trim()
+    if (!value) { toast('请填写完整的文件夹路径'); return }
+    await applyWorkspaceRoot(value)
   }
 
   async function open(entry: WorkspaceEntry) {
@@ -221,6 +321,36 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
 
   return (
     <div className="workspace-panel">
+      <div className="ws-root">
+        <div className="ws-root-line">
+          <FolderClosed />
+          <span className="ws-root-label" data-tip={info?.root || ''} aria-label="当前会话工作区路径">
+            {info?.root || (!ready ? '正在切换工作区…' : '正在读取工作区…')}
+          </span>
+          {info && <span className="chip">{info.isDefault ? '默认' : '本会话'}</span>}
+        </div>
+        <div className="ws-root-actions">
+          <button
+            type="button"
+            className="btn sm"
+            disabled={rootBusy || !ready}
+            onClick={() => void chooseFolder('pick')}
+            data-tip="打开系统文件夹选择框，选一个已有文件夹作为当前会话的工作区"
+          >
+            选择文件夹
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={rootBusy || !ready}
+            onClick={() => void chooseFolder('new')}
+            data-tip="打开系统文件夹选择框，可在窗口里新建文件夹并选中它作为当前会话的工作区"
+          >
+            新建工作区
+          </button>
+        </div>
+      </div>
+
       <div className="ws-tabs" role="tablist" aria-label="工作区">
         <button role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
           <FolderClosed />文件
@@ -257,7 +387,7 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
             <div className="ws-meta">
               {/* 按非空片段拼：原先 {sizeLabel} 后面无条件跟一个「·」，
                   大小为空时界面就显示成「1 个目录 · · 面板只读」（真浏览器里量到）。 */}
-              {[`${info.files} 个文件`, info.folders > 0 ? `${info.folders} 个目录` : '', info.sizeLabel, '面板只读，写回由 agent 逐次问你']
+              {[`${info.files} 个文件`, info.folders > 0 ? `${info.folders} 个目录` : '', info.sizeLabel, '面板只读，写回按底栏权限档位放行或确认']
                 .filter(part => part.trim().length > 0)
                 .join(' · ')}
             </div>
@@ -470,6 +600,31 @@ export function WorkspacePanel({ active, toast, tasks, goal }: {
               要撤销某一份的原样，说「把 {changes[0].relativePath} 恢复到改动前」，agent 会从检查点取回它。
             </div>
           )}
+        </div>
+      )}
+
+      {pathPrompt && (
+        <div className="confirm-scrim" role="dialog" aria-modal="true" aria-label={pathPrompt.title}>
+          <div className="confirm-dialog">
+            <div className="confirm-title">{pathPrompt.title}</div>
+            <div className="confirm-detail">
+              当前环境没有提供系统文件夹选择框（桌面应用里会直接打开系统窗口）。请填写完整的文件夹路径，不存在会自动创建。
+            </div>
+            <input
+              className="settings-input"
+              style={{ width: '100%' }}
+              autoFocus
+              value={pathPrompt.value}
+              onChange={e => setPathPrompt(prev => prev ? { ...prev, value: e.target.value } : prev)}
+              onKeyDown={e => { if (e.key === 'Enter') void submitPathPrompt() }}
+              placeholder="D:\\Projects\\my-notes"
+              aria-label="工作区路径"
+            />
+            <div className="confirm-actions" style={{ marginTop: 'var(--sp-4)' }}>
+              <button type="button" className="btn ghost sm" disabled={rootBusy} onClick={() => setPathPrompt(null)}>取消</button>
+              <button type="button" className="btn primary sm" disabled={rootBusy} onClick={() => void submitPathPrompt()}>确定</button>
+            </div>
+          </div>
         </div>
       )}
     </div>
