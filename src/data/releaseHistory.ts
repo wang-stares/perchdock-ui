@@ -21,6 +21,26 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
     range: "2026-12-13 — 2026-12-21",
     items: [
       {
+        version: "5.1.1",
+        date: "2026-12-21",
+        title: "版本与发布记录同步",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "版本与发布记录同步", detail: "应用、安装包与更新包版本标识更新为 5.1.1，补齐 5.1.0 的版本记录与说明；界面、Agent 行为、工作区、技能与权限设置均与 5.1.0 相同。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "", detail: "本补丁不引入新功能或行为改动，升级不会修改已有会话、工作区与设置。" },
+              { title: "", detail: "已经使用 5.1.0 的用户可按需升级；从 5.1.0 升级到 5.1.1 可使用增量包，也可直接下载完整安装包。" },
+            ],
+          },
+        ],
+      },
+      {
         version: "5.1.0",
         date: "2026-12-21",
         title: "统一 Agent",
@@ -6716,6 +6736,26 @@ export const releaseHistoryStable: ReleaseHistoryGroup[] = [
     label: "v5.x",
     range: "2026-12-19 — 2026-12-21",
     items: [
+      {
+        version: "5.1.1",
+        date: "2026-12-21",
+        title: "版本与发布记录同步",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "版本与发布记录同步", detail: "应用、安装包与更新包版本标识更新为 5.1.1，补齐 5.1.0 的版本记录与说明；界面、Agent 行为、工作区、技能与权限设置均与 5.1.0 相同。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "", detail: "本补丁不引入新功能或行为改动，升级不会修改已有会话、工作区与设置。" },
+              { title: "", detail: "已经使用 5.1.0 的用户可按需升级；从 5.1.0 升级到 5.1.1 可使用增量包，也可直接下载完整安装包。" },
+            ],
+          },
+        ],
+      },
       {
         version: "5.1.0",
         date: "2026-12-21",

@@ -1,2 +1,2 @@
 /** 界面显示版本；与仓库根目录的 VERSION 保持同步。 */
-export const APP_VERSION = '5.1.0'
+export const APP_VERSION = '5.1.1'
