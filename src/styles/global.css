@@ -1499,7 +1499,10 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .about-fact strong { font-weight: var(--fw-medium); text-align: right; color: var(--text); }
 .about-note { margin: var(--sp-5) var(--sp-1) 0; font-size: var(--fs-body); color: var(--text-3); line-height: var(--lh-normal); }
 
-.release-current { padding: 0; overflow: hidden; }
+/* 当前版本卡的内边距必须归零：头部渐变要贴着卡片外框的圆角裁切，而不是缩成一块直角内嵌面板。
+   密度档（[data-density] .settings-card）与窄容器（@container .settings-card）的内边距权重更高，
+   所以这里带上 .settings-detail-body 与 .settings-card 两级选择器压住它们。 */
+.settings-detail-body .settings-card.release-current { padding: 0; overflow: hidden; }
 .release-current-head { padding: var(--sp-6) var(--sp-7) var(--sp-6); background: linear-gradient(135deg, var(--accent-softer), transparent 72%); box-shadow: inset 0 -1px 0 var(--line); }
 .release-current-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); }
 .release-latest { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--accent-text); letter-spacing: var(--ls-label); }
@@ -1529,7 +1532,9 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .release-items strong { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--text); line-height: var(--lh-normal); }
 .release-items span { display: block; margin-top: 1px; font-size: var(--fs-body); color: var(--text-2); line-height: var(--lh-normal); overflow-wrap: anywhere; }
 .release-empty { margin: var(--sp-2) 0 0; font-size: var(--fs-body); color: var(--text-3); line-height: var(--lh-normal); }
-.release-history-card { padding: var(--sp-6) 0 var(--sp-3); }
+/* 历史版本卡同理：顶部留白与左右零内边距是设计值（行分隔线各自由 .release-group 的左右外边距收进），
+   不能让密度档把左右再垫一层，否则标题、分隔线与行都跟着往里挤。 */
+.settings-detail-body .settings-card.release-history-card { padding: var(--sp-6) 0 var(--sp-3); }
 .release-history-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); padding: 0 var(--sp-6) var(--sp-4); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--text-2); }
 .release-history-count { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--text-3); white-space: nowrap; }
 .release-group { margin: 0 var(--sp-6); border-top: 1px solid var(--line); }

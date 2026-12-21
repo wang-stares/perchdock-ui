@@ -3686,10 +3686,11 @@ export function SettingsPage({ settings, onChange, hardware, guideSignals, onGui
       case 'diagnostics': return <DiagnosticSettings settings={settings} onChange={onChange} />
       case 'update': return <VersionUpdateSettings settings={settings} onChange={onChange} onOpenReleaseNotes={() => { rememberPage('release-notes'); focusTarget('settings-release-notes-title') }} saveSettingsNow={saveSettingsNow} />
       case 'release-notes': return (
-        <div id="settings-release-notes">
+        <>
+          {/* 不套额外容器：让卡片成为 .settings-detail-body 的直接子项，沿用统一的卡间距（--sp-5）。 */}
           <h3 className="sr-only" id="settings-release-notes-title" tabIndex={-1}>版本公告</h3>
           <UpdateSettings channel={settings.updateChannel} />
-        </div>
+        </>
       )
       case 'about-guide': return (
         <>
