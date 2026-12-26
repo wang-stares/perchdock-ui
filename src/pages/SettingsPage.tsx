@@ -3308,14 +3308,19 @@ interface PillDragView { geometry: PillRect; target: string }
 
 function readPillItems(container: HTMLElement): PillItem[] {
   const base = container.getBoundingClientRect()
+  // 与 ModeSwitch 的 readCells 同理：页切过场首帧 .shot-page 带 scale(0.8)，直接读 rect 会把气泡几何
+  // 永久量成 0.8 倍（动画只改 transform，ResizeObserver 不触发），这里按容器渲染宽 / 布局宽还原 scale。
+  const scale = container.offsetWidth > 0 ? base.width / container.offsetWidth : 1
   const items: PillItem[] = []
   for (const el of Array.from(container.querySelectorAll<HTMLButtonElement>(PILL_ITEM_SELECTOR))) {
     const key = el.dataset.pillKey
     if (!key) continue
     const rect = el.getBoundingClientRect()
-    const x = rect.left - base.left + container.scrollLeft
-    const y = rect.top - base.top + container.scrollTop
-    items.push({ key, el, rect: { x, y, w: rect.width, h: rect.height }, cx: x + rect.width / 2, cy: y + rect.height / 2 })
+    const x = (rect.left - base.left) / scale + container.scrollLeft
+    const y = (rect.top - base.top) / scale + container.scrollTop
+    const w = rect.width / scale
+    const h = rect.height / scale
+    items.push({ key, el, rect: { x, y, w, h }, cx: x + w / 2, cy: y + h / 2 })
   }
   return items
 }

@@ -30,13 +30,22 @@ interface SegDragState {
 }
 interface SegDragView { x: number; y: number; w: number; h: number; target: number }
 
+/**
+ * 量各段的相对几何（布局像素，相对容器左上角）。
+ * 页切过场（motion/sweep.ts）会先把 .shot-page 从 scale(0.8) 放大到 1；组件若在过场首帧挂载，
+ * getBoundingClientRect 读到的是缩小后的矩形，而动画只改 transform、ResizeObserver 不会再触发，
+ * 几何会永久停在 0.8 倍（滑块比按钮窄一圈、文字被截断）。用容器「渲染宽 / 布局宽」还原 scale 再换算。
+ */
 function readCells(container: HTMLElement): SegCell[] {
   const base = container.getBoundingClientRect()
+  const scale = container.offsetWidth > 0 ? base.width / container.offsetWidth : 1
   return Array.from(container.querySelectorAll<HTMLButtonElement>('button[data-mode-index]')).map(button => {
     const rect = button.getBoundingClientRect()
-    const x = rect.left - base.left
-    const y = rect.top - base.top
-    return { x, y, w: rect.width, h: rect.height, cx: x + rect.width / 2 }
+    const x = (rect.left - base.left) / scale
+    const y = (rect.top - base.top) / scale
+    const w = rect.width / scale
+    const h = rect.height / scale
+    return { x, y, w, h, cx: x + w / 2 }
   })
 }
 
