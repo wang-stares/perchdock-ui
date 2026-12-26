@@ -3,14 +3,14 @@ import { ArrowLeft, ArrowRight, Globe, KeyRound, Loader2, Power, RotateCw } from
 import { api, streamBrowser } from '../api'
 import type { BrowserInputPayload, BrowserState } from '../types'
 
-// 右侧工作区的「浏览器」页签（5.3.0）：真浏览器内核（系统里已装的 Edge / Chrome）+ CDP。
+// 右栏独立的「浏览器」视图（5.3.0）：真浏览器内核（系统里已装的 Edge / Chrome）+ CDP。
 //
 // 三种呈现方式共用同一个会话：
 // - builtin：有窗口但放在屏幕外，画面用 Page.startScreencast 串到这块面板；点击 / 滚轮 / 键盘转成 CDP 输入回放。
 // - system：正常显示的浏览器窗口，面板只给一句提示和「收回到右侧面板」。
 // - headless：设置里开了「无头浏览器模式」——浏览器只在后台跑（模型用 browser 工具操作），这里不显示画面。
 //
-// 这里不主动关闭浏览器：离开页签、切走右栏都不影响 agent 继续用；只有点工具栏的关闭按钮才关。
+// 这里不主动关闭浏览器：切到别的右栏视图、收起右栏都不影响 agent 继续用；只有点工具栏的关闭按钮才关。
 
 const VIEW_MIN_WIDTH = 240
 const VIEW_MIN_HEIGHT = 200

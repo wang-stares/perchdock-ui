@@ -1,10 +1,11 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, Check, ChevronDown, ChevronRight, CircleStop, Download, Folder, FolderTree, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Plug, Plus, Power, Search, Shield, ShieldCheck, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, Check, ChevronDown, ChevronRight, CircleStop, Download, Folder, FolderTree, Globe, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Plug, Plus, Power, Search, Shield, ShieldCheck, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
 import { surface, surfaceReset, useSurfaces } from '../motion/surface'
 import { agentApi, api, streamAgent, streamChat } from '../api'
 import { ModeSwitch } from '../components/ModeSwitch'
 import { WorkspacePanel } from '../components/WorkspacePanel'
+import { BrowserPane } from '../components/BrowserPane'
 import { MarkdownBody } from '../components/MarkdownBody'
 import { ThinkingRow, WorkTimeline } from '../components/WorkTimeline'
 import type { AgentProfileId, AgentConfirm, AgentSkillInfo, GoalSnapshot, AgentEvent, AgentMemoryInfo, AgentWindowInfo, AgentTodoItem, AgentToolItem, ChatModels, ChatResult, ChatImagePayload, StoredSession, StoredTurn, WorkDisplayMode } from '../types'
@@ -13,6 +14,7 @@ type PermissionMode = 'allow' | 'confirm' | 'plan'
 /** 思考强度档位：控制模型「想多久」而不是回答写多长；后端换算成思考 token 预算。 */
 type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'auto'
 type ComposerMenu = 'project' | 'permission' | 'skill' | 'plugin' | 'model' | null
+type RightView = 'overview' | 'workspace' | 'browser' | 'memory'
 
 const THINKING_LEVELS: ThinkingLevel[] = ['off', 'low', 'medium', 'high', 'auto']
 const THINKING_LABELS: Record<ThinkingLevel, string> = { off: '关', low: '低', medium: '中', high: '高', auto: '自动' }
@@ -409,11 +411,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 长时程目标（4.0.0 阶段 3）：状态、预算与验收清单都在内核算，界面只呈现与发起动作。
   // 子任务卡：started 时进列表，ended 时更新状态与耗时（子体的中间过程不进时间线，避免刷屏）
   const [subtasks, setSubtasks] = useState<{ taskId: string; label: string; status: string; detail: string; ms: number; ok: boolean; phase: string }[]>([])
-  // 右栏三个视图：概览 / 工作区 / 记忆。记忆单独成区，不再和会话指标挤在一起。
-  const [rightView, setRightView] = useState<'overview' | 'workspace' | 'memory'>(() => {
+  // 右栏四个视图：概览 / 工作区 / 浏览器 / 记忆。浏览器与工作区、记忆并列，不再挤在工作区页签里。
+  const [rightView, setRightView] = useState<RightView>(() => {
     try {
       const saved = localStorage.getItem('perchdock.rightView')
-      return saved === 'workspace' || saved === 'memory' ? saved : 'overview'
+      return saved === 'workspace' || saved === 'browser' || saved === 'memory' ? saved : 'overview'
     } catch { return 'overview' }
   })
   // 右栏可拖宽、可折成图标条：把「面板挤掉编辑区」这种抱怨挡在前面（各家被骂最多的就是不能调宽）
@@ -742,7 +744,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     persistInspector(inspectorWidth, inspectorOpen)
   }
 
-  function changeRightView(next: 'overview' | 'workspace' | 'memory') {
+  function changeRightView(next: RightView) {
     setRightView(next)
     if (next === 'workspace') onGuideWorkspace?.()
     try { localStorage.setItem('perchdock.rightView', next) } catch { /* 隐私模式忽略 */ }
@@ -1476,7 +1478,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     }, 120)
   }
 
-  function openInspector(view?: 'overview' | 'workspace' | 'memory') {
+  function openInspector(view?: RightView) {
     if (view) changeRightView(view)
     setInspectorOpen(true)
     persistInspector(inspectorWidth, true)
@@ -2225,6 +2227,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           {/* 窄窗不再禁用入口：点开就是浮层。宽窗才是展开固定右栏。 */}
           <button className="btn ghost icon sm" data-tip={inspectorFits ? '展开右栏' : '打开右栏浮层（窗口较窄）'} aria-label="展开右栏" aria-expanded={inspectorFits ? inspectorOpen : drawerMode} onClick={() => openInspector()}><PanelRightOpen /></button>
           <button className="btn ghost icon sm" data-tip={inspectorFits ? '工作区' : '打开工作区浮层'} aria-label="打开工作区" onClick={() => openInspector('workspace')}><FolderTree /></button>
+          <button className="btn ghost icon sm" data-tip={inspectorFits ? '浏览器' : '打开浏览器浮层'} aria-label="打开浏览器" onClick={() => openInspector('browser')}><Globe /></button>
           <button className="btn ghost icon sm" data-tip={inspectorFits ? '概览' : '打开概览浮层'} aria-label="打开概览" onClick={() => openInspector('overview')}><Bot /></button>
         </aside>
       ) : null}
@@ -2237,11 +2240,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         inert={drawerLeaving}
         aria-label="右侧工作区"
       >
-        {/* 右栏顶部三个视图：概览（会话指标与待办）、工作区（文件 / 预览 / 变更）、记忆。
+        {/* 右栏顶部四个视图：概览（会话指标与待办）、工作区（文件 / 预览 / 变更 / 任务）、浏览器、记忆。
             工作区只读：任何写回仍然只能走 agent 的写工具与确认。 */}
         <div className="ws-switch" role="tablist" aria-label="右栏视图">
           <button role="tab" aria-selected={rightView === 'overview'} className={rightView === 'overview' ? 'on' : ''} onClick={() => changeRightView('overview')}><Bot />概览</button>
           <button role="tab" aria-selected={rightView === 'workspace'} className={rightView === 'workspace' ? 'on' : ''} onClick={() => changeRightView('workspace')} data-guide="chat-workspace"><FolderTree />工作区</button>
+          <button role="tab" aria-selected={rightView === 'browser'} className={rightView === 'browser' ? 'on' : ''} onClick={() => changeRightView('browser')}><Globe />浏览器</button>
           <button role="tab" aria-selected={rightView === 'memory'} className={rightView === 'memory' ? 'on' : ''} onClick={() => changeRightView('memory')}><Brain />记忆</button>
           <span className="grow" />
           <button className="btn ghost icon sm" data-tip="收起右栏" aria-label="收起右栏" onClick={closeInspector}><PanelRightClose /></button>
@@ -2260,6 +2264,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             ensureSession={ensureSessionForWorkspace}
             onWorkspaceChanged={handleWorkspaceChanged}
           />
+        )}
+        {rightView === 'browser' && (
+          <section className="inspector-card browser-card">
+            <div className="inspector-title">浏览器</div>
+            <BrowserPane toast={toast} />
+          </section>
         )}
         {rightView === 'memory' && (
           <section className="inspector-card">

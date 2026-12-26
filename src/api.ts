@@ -199,7 +199,7 @@ export const api = {
   /** 某个文件的行级 diff（拿它最近的检查点当改动前）。没备份时 hasBase=false。 */
   /** 浏览器页签：抓一个公开网页读正文。协议、体积、超时、跳转都在服务端限死 */
   webFetch: (url: string) => request<WebFetchResult>('/api/web/fetch', { method: 'POST', body: JSON.stringify({ url }) }),
-  /** 右侧工作区里的真浏览器（5.3.0）：状态、启动、导航、视口、输入与关闭。 */
+  /** 右栏「浏览器」视图里的真浏览器（5.3.0）：状态、启动、导航、视口、输入与关闭。 */
   browserState: () => request<BrowserState>('/api/browser/state'),
   browserEnsure: (mode?: 'builtin' | 'system' | 'headless') =>
     request<BrowserState>('/api/browser/ensure', { method: 'POST', body: JSON.stringify({ mode: mode ?? '' }) }),

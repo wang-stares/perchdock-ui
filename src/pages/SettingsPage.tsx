@@ -2446,7 +2446,7 @@ function AgentSettings({ settings, onChange }: {
           <div className="setting-copy">
             <div className="setting-name">无头浏览器模式</div>
             <div className="setting-desc">
-              默认关闭。关闭时，模型按需要调用「内置浏览器」或「系统浏览器窗口」——前者把真实的 Edge / Chrome 页面显示在右侧工作区的浏览器页签里（可以登录、点击、输入），后者用系统里装的浏览器正常开一个窗口。
+              默认关闭。关闭时，模型按需要调用「内置浏览器」或「系统浏览器窗口」——前者把真实的 Edge / Chrome 页面显示在右栏「浏览器」视图里（可以登录、点击、输入），后者用系统里装的浏览器正常开一个窗口。
               打开后，浏览器只在后台运行：没有窗口，也没有画面，模型自己用 browser 工具操控它（打开网页、点按钮、填表单），再把结果带回对话。设置改动会立即生效：打开时正在显示的浏览器会被关掉。
             </div>
           </div>

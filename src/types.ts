@@ -313,7 +313,7 @@ export interface AppSettings {
   deltaUpdate: boolean
   agentNetwork: boolean
   /** 无头浏览器模式：开启后浏览器只在后台跑（不显示窗口也不显示画面），模型自己操控并把结果带回对话；
-   *  关闭时模型按需调用内置浏览器（显示在右侧工作区）或系统浏览器窗口。 */
+   *  关闭时模型按需调用内置浏览器（显示在右栏「浏览器」视图）或系统浏览器窗口。 */
   browserHeadless: boolean
   /** 关闭主窗口时收进托盘；关掉后点关闭就是退出。 */
   closeToTray: boolean
@@ -585,7 +585,7 @@ export interface WebFetchResult {
   note: string
 }
 
-/** 右侧工作区里真浏览器的状态（/api/browser/state 与 SSE state 帧）。 */
+/** 右栏「浏览器」视图里真浏览器的状态（/api/browser/state 与 SSE state 帧）。 */
 export interface BrowserState {
   running: boolean
   mode: 'builtin' | 'system' | 'headless' | string

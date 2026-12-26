@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, ChevronLeft, File as FileIcon, FolderClosed, Globe, History, Image as ImageIcon, RefreshCw, Search, Square } from 'lucide-react'
+import { Bot, ChevronLeft, File as FileIcon, FolderClosed, History, Image as ImageIcon, RefreshCw, Search, Square } from 'lucide-react'
 import { agentApi, api } from '../api'
 import { pickNativeFolder } from '../folderDialog'
 import type { GoalSnapshot, StoredSession, SubTasksState, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
-import { BrowserPane } from './BrowserPane'
 
 // 工作区面板（4.0.0 阶段 5）：右栏的「文件 / 预览 / 变更」三块。
 //
@@ -44,7 +43,7 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
   /** 工作区改好后把更新后的会话交回父组件（刷新列表、记忆与目标） */
   onWorkspaceChanged?: (session: StoredSession) => void
 }) {
-  const [tab, setTab] = useState<'files' | 'preview' | 'changes' | 'tasks' | 'web'>('files')
+  const [tab, setTab] = useState<'files' | 'preview' | 'changes' | 'tasks'>('files')
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState<WorkspaceEntry[]>([])
   const [trail, setTrail] = useState<string[]>([])
@@ -340,9 +339,6 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
         <button role="tab" aria-selected={tab === 'tasks'} className={tab === 'tasks' ? 'on' : ''} onClick={() => setTab('tasks')}>
           <Bot />任务{runningCount ? ` ${runningCount}` : ''}
         </button>
-        <button role="tab" aria-selected={tab === 'web'} className={tab === 'web' ? 'on' : ''} onClick={() => setTab('web')}>
-          <Globe />浏览器
-        </button>
       </div>
 
       {error && <div className="ws-error">{error}</div>}
@@ -473,8 +469,6 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
           )}
         </div>
       )}
-
-      {tab === 'web' && <BrowserPane toast={toast} />}
 
       {tab === 'changes' && (
         <div className="ws-changes">

@@ -939,13 +939,18 @@ button.strip-chip:hover { background: var(--surface-hover); }
 }
 .send-btn:disabled { background: var(--surface-soft); color: var(--text-3); box-shadow: none; }
 .send-btn svg { width: 16px; height: 16px; }
-.inspector { overflow: auto; display: flex; flex-direction: column; gap: var(--sp-4); }
+.inspector { overflow: auto; display: flex; flex-direction: column; gap: var(--sp-4); container-type: inline-size; }
 /* ── 工作区面板（4.0.0 阶段 5）：只用现有令牌，不新开一套颜色 ───────── */
-/* 右栏三个页签 + 收起按钮：窄面板里必须单行，标签折成两行会读成「概 览」。 */
+/* 右栏四个视图（概览 / 工作区 / 浏览器 / 记忆）+ 收起按钮：窄面板里必须单行，标签折成两行会读成「概 览」。 */
 .ws-switch { display: flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-4); }
 .ws-switch button { display: inline-flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--fs-body); font-weight: var(--fw-semibold); cursor: pointer; white-space: nowrap; flex: none; }
 .ws-switch button.on { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-sm); }
+
 .ws-switch button svg { width: 13px; height: 13px; }
+/* 右栏被拖到最窄（240–280px）时只留文字：四个标签带图标需要 298px，去掉图标后 230px 就能单行放下。 */
+@container (max-width: 280px) {
+  .ws-switch button svg { display: none; }
+}
 .workspace-panel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); margin-bottom: var(--sp-4); background: var(--surface); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line); }
 .ws-root { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ws-root-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -982,7 +987,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-changes { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 320px; overflow: auto; }
 .ws-tasks { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 360px; overflow: auto; }
 .ws-web { display: flex; flex-direction: column; gap: var(--sp-3); }
-/* 右侧工作区的浏览器页签（5.3.0）：真浏览器画面 + 工具栏。画面区高度给够，宽度跟面板走（视口同步）。 */
+/* 右栏独立的浏览器视图（5.3.0）：真浏览器画面 + 工具栏。画面区高度给够，宽度跟面板走（视口同步）。 */
 .ws-browser { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
 .ws-browser-bar { display: flex; align-items: center; gap: var(--sp-1); }
 .ws-browser-bar .ws-address { min-width: 0; }
