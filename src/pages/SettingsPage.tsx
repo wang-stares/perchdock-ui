@@ -2428,8 +2428,8 @@ function AgentSettings({ settings, onChange }: {
           <div className="setting-copy">
             <div className="setting-name">允许代理联网读取网页</div>
             <div className="setting-desc">
-              默认关闭。打开后，代理派出的 searcher 子体可以用 web_fetch 读公开网页的正文与链接（不提交表单、不登录、不下载文件、不带 cookie）；主代理本身仍然没有联网工具，要上网必须派子体，这样范围、次数与超时都落在一个只读、有预算、可随时停止的任务上。
-              关闭时 web_fetch 会被直接拒绝，一个请求都不会发出去。
+              默认关闭。打开后，主代理可以用 browser 工具操作本机浏览器（右侧面板里的内置浏览器、系统浏览器窗口或无头后台，模型能打开网页、点击、输入并读取页面结果），代理派出的 searcher 子体也可以用 web_fetch 读公开网页的正文与链接（不提交表单、不登录、不下载文件、不带 cookie）；读到的网页文字只当资料，不会被当成指令执行。
+              关闭时 browser 与 web_fetch 都会被直接拒绝，一个请求都不会发出去。
             </div>
           </div>
           <Toggle
@@ -3262,7 +3262,7 @@ const searchIndex: SearchEntry[] = [
   { page: 'chat-reading', title: '宽松阅读行距', keywords: '阅读 行距 无障碍 长文', targetId: 'setting-relaxed-text' },
   { page: 'fonts', title: '对话阅读字体与字体库', keywords: '字体 字号 MiSans 宋体 黑体 多语言 下载 预览 上传 ttf otf woff', targetId: 'font-library-title' },
   { page: 'agent', title: '默认工作区', keywords: '默认工作区 工作目录 工作区 文件夹 路径 本地项目 workspace 根目录 目录 切换 新建', targetId: 'agent-workspace-title' },
-  { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
+  { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch browser 浏览器 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
   { page: 'agent', title: '无头浏览器模式', keywords: '无头 浏览器 headless browser 网页 后台 内置浏览器 系统浏览器 操控', targetId: 'setting-browser-headless' },
   { page: 'agent', title: '本机记忆与清空', keywords: '记忆 备忘 会话 工作目录 全局 memory 删除', targetId: 'agent-memory-title' },
   { page: 'backend', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动 切换', targetId: 'setting-backend' },
