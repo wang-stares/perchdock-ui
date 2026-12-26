@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, ChevronLeft, ExternalLink, File as FileIcon, FolderClosed, Globe, History, Image as ImageIcon, RefreshCw, Search, Square } from 'lucide-react'
+import { Bot, ChevronLeft, File as FileIcon, FolderClosed, Globe, History, Image as ImageIcon, RefreshCw, Search, Square } from 'lucide-react'
 import { agentApi, api } from '../api'
 import { pickNativeFolder } from '../folderDialog'
-import type { GoalSnapshot, StoredSession, SubTasksState, WebFetchResult, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
+import type { GoalSnapshot, StoredSession, SubTasksState, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
+import { BrowserPane } from './BrowserPane'
 
 // 工作区面板（4.0.0 阶段 5）：右栏的「文件 / 预览 / 变更」三块。
 //
@@ -286,31 +287,6 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
     }
   }
 
-  const [address, setAddress] = useState(() => {
-    try { return localStorage.getItem('perchdock.web.last') ?? '' } catch { return '' }
-  })
-  const [page, setPage] = useState<WebFetchResult | null>(null)
-  const [fetching, setFetching] = useState(false)
-
-  async function fetchPage(raw?: string) {
-    const url = (raw ?? address).trim()
-    if (!url) { setError('先填一个网址。'); return }
-    setAddress(url)
-    try { localStorage.setItem('perchdock.web.last', url) } catch { /* 隐私模式忽略 */ }
-    setFetching(true)
-    setError('')
-    try {
-      const result = await api.webFetch(url)
-      setPage(result)
-      if (result.error) setError(result.error)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '抓取失败')
-      setPage(null)
-    } finally {
-      setFetching(false)
-    }
-  }
-
   const runningCount = live?.running.length ?? tasks.filter(item => item.phase === 'started' && item.status === 'running').length
 
   const shown = useMemo(() => {
@@ -498,49 +474,7 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
         </div>
       )}
 
-      {tab === 'web' && (
-        <div className="ws-web">
-          <div className="ws-bar">
-            <input
-              className="ws-address"
-              value={address}
-              onChange={e => setAddress(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') void fetchPage() }}
-              placeholder="输入网址，回车读取正文"
-              aria-label="网址"
-              spellCheck={false}
-            />
-            <button className="btn primary sm" disabled={fetching} onClick={() => void fetchPage()}>{fetching ? '读取中' : '读取'}</button>
-          </div>
-          <div className="ws-meta">
-            阅读模式：只取正文与链接，不执行页面脚本、不带登录态、不下载图片。要真实渲染请用系统浏览器。
-          </div>
-          {error && <div className="ws-error">{error}</div>}
-          {page && !page.error && (
-            <>
-              <div className="ws-preview-head">
-                <span className="ws-path" data-tip={page.url}>{page.title || page.url}</span>
-                <span className="grow" />
-                <button className="btn ghost icon sm" aria-label="复制地址" data-tip="复制地址" onClick={() => { void navigator.clipboard?.writeText(page.url); toast('地址已复制') }}><ExternalLink /></button>
-              </div>
-              <div className="ws-meta">{page.note}</div>
-              <pre className="ws-text">{page.text}</pre>
-              {page.links.length > 0 && (
-                <div className="ws-links">
-                  <div className="ws-meta">链接 {page.links.length} 条（点了不在这个窗口里导航，只复制地址）</div>
-                  {page.links.map(link => (
-                    <button className="ws-row" key={link.index} onClick={() => { void navigator.clipboard?.writeText(link.href); toast('已复制链接地址') }} data-tip={link.href}>
-                      <span className="ws-size">{link.index}</span>
-                      <span className="ws-name">{link.text}</span>
-                      <span className={`chip ${link.external ? 'warn' : ''}`}>{link.external ? '外链' : '站内'}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {tab === 'web' && <BrowserPane toast={toast} />}
 
       {tab === 'changes' && (
         <div className="ws-changes">

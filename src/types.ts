@@ -312,6 +312,9 @@ export interface AppSettings {
   updateChannel: 'stable' | 'beta'
   deltaUpdate: boolean
   agentNetwork: boolean
+  /** 无头浏览器模式：开启后浏览器只在后台跑（不显示窗口也不显示画面），模型自己操控并把结果带回对话；
+   *  关闭时模型按需调用内置浏览器（显示在右侧工作区）或系统浏览器窗口。 */
+  browserHeadless: boolean
   /** 关闭主窗口时收进托盘；关掉后点关闭就是退出。 */
   closeToTray: boolean
   /** 同时下载数，1–3；改后重启应用生效。 */
@@ -581,6 +584,40 @@ export interface WebFetchResult {
   truncated: boolean
   note: string
 }
+
+/** 右侧工作区里真浏览器的状态（/api/browser/state 与 SSE state 帧）。 */
+export interface BrowserState {
+  running: boolean
+  mode: 'builtin' | 'system' | 'headless' | string
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  /** 设置里的「无头浏览器模式」是否开着：开着时浏览器只在后台跑，面板不显示画面。 */
+  headless: boolean
+  viewportWidth: number
+  viewportHeight: number
+  error: string
+}
+
+/** 面板回传的一次输入（坐标是 CSS 像素，相对浏览器视口）。 */
+export interface BrowserInputPayload {
+  kind: 'click' | 'move' | 'wheel' | 'key' | 'insertText'
+  x?: number
+  y?: number
+  clickCount?: number
+  deltaX?: number
+  deltaY?: number
+  type?: 'keyDown' | 'keyUp'
+  key?: string
+  code?: string
+  virtualKey?: number
+  modifiers?: number
+  text?: string
+}
+
+export type BrowserStreamEvent = { type: 'state'; state: BrowserState } | { type: 'frame'; data: string }
 
 export interface DiffLineView { kind: '+' | '-' | ' '; text: string; old: number; new: number }
 export interface DiffHunkView { header: string; oldStart: number; oldCount: number; newStart: number; newCount: number; lines: DiffLineView[] }

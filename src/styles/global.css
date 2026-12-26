@@ -982,6 +982,25 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-changes { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 320px; overflow: auto; }
 .ws-tasks { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 360px; overflow: auto; }
 .ws-web { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* 右侧工作区的浏览器页签（5.3.0）：真浏览器画面 + 工具栏。画面区高度给够，宽度跟面板走（视口同步）。 */
+.ws-browser { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
+.ws-browser-bar { display: flex; align-items: center; gap: var(--sp-1); }
+.ws-browser-bar .ws-address { min-width: 0; }
+.ws-browser-progress { height: 2px; border-radius: 2px; background: var(--accent); background-size: 40% 100%; background-repeat: no-repeat; background-image: linear-gradient(90deg, transparent, var(--accent), transparent); animation: ws-browser-slide 1.1s linear infinite; }
+@keyframes ws-browser-slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.ws-browser-view { position: relative; width: 100%; height: clamp(420px, 62vh, 760px); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
+.ws-browser-host { position: absolute; inset: 0; }
+.ws-browser-frame { display: block; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-drag: none; background: #fff; }
+.ws-browser-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 120px; padding: var(--sp-4); color: var(--text-3); font-size: var(--fs-body); }
+.ws-browser-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
+.ws-browser-note { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--text-3); font-size: var(--fs-meta); line-height: var(--lh-normal); }
+.ws-browser-note svg { flex: none; margin-top: 2px; }
+.ws-browser-notice { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--radius-sm); background: var(--surface-soft); color: var(--text); }
+.ws-browser-notice > svg { flex: none; margin-top: 2px; color: var(--text-3); }
+.ws-browser-notice-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.ws-browser-notice-text { margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--text-3); line-height: var(--lh-normal); }
+.ws-browser-notice-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+.ws-browser-status { color: var(--text); }
 .ws-address { flex: 1; height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-sm); background: var(--surface-soft); color: var(--text); font-size: var(--fs-body); outline: none; }
 .ws-links { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow: auto; }
 .ws-goal { padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-sm); background: var(--surface-soft); display: flex; flex-direction: column; gap: var(--sp-1); }

@@ -1,4 +1,4 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, BrowserState, BrowserInputPayload, BrowserStreamEvent, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
 
@@ -199,6 +199,20 @@ export const api = {
   /** 某个文件的行级 diff（拿它最近的检查点当改动前）。没备份时 hasBase=false。 */
   /** 浏览器页签：抓一个公开网页读正文。协议、体积、超时、跳转都在服务端限死 */
   webFetch: (url: string) => request<WebFetchResult>('/api/web/fetch', { method: 'POST', body: JSON.stringify({ url }) }),
+  /** 右侧工作区里的真浏览器（5.3.0）：状态、启动、导航、视口、输入与关闭。 */
+  browserState: () => request<BrowserState>('/api/browser/state'),
+  browserEnsure: (mode?: 'builtin' | 'system' | 'headless') =>
+    request<BrowserState>('/api/browser/ensure', { method: 'POST', body: JSON.stringify({ mode: mode ?? '' }) }),
+  browserNavigate: (url: string) =>
+    request<BrowserState>('/api/browser/navigate', { method: 'POST', body: JSON.stringify({ url }) }),
+  browserBack: () => request<BrowserState>('/api/browser/back', { method: 'POST' }),
+  browserForward: () => request<BrowserState>('/api/browser/forward', { method: 'POST' }),
+  browserReload: () => request<BrowserState>('/api/browser/reload', { method: 'POST' }),
+  browserViewport: (width: number, height: number) =>
+    request<BrowserState>('/api/browser/viewport', { method: 'POST', body: JSON.stringify({ width, height }) }),
+  browserInput: (input: BrowserInputPayload) =>
+    request<{ ok: boolean }>('/api/browser/input', { method: 'POST', body: JSON.stringify(input) }),
+  browserClose: () => request<BrowserState>('/api/browser/close', { method: 'POST' }),
   workspaceDiff: (path: string) => request<WorkspaceDiff>(`/api/workspace/diff?path=${encodeURIComponent(path)}`),
   workspaceChanges: () =>
     request<{ changes: WorkspaceChangeRow[]; reversible: number; irreversible: number; note: string }>('/api/workspace/changes'),
@@ -261,6 +275,30 @@ export async function streamChat(
       const payload = trimmed.slice(5).trim()
       if (!payload) continue
       onChunk(JSON.parse(payload) as StreamChunk)
+    }
+  }
+}
+
+/** 浏览器面板的 SSE 通道：state 帧推状态，frame 帧推内置浏览器的 JPEG 画面（base64）。 */
+export async function streamBrowser(onEvent: (event: BrowserStreamEvent) => void, signal?: AbortSignal): Promise<void> {
+  const headers = new Headers({ 'X-PerchDock-Token': config.token })
+  const res = await fetch(config.baseUrl + '/api/browser/stream', { headers, signal })
+  if (!res.ok || !res.body) throw new Error(await res.text().catch(() => '浏览器通道不可用'))
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) continue
+      const payload = trimmed.slice(5).trim()
+      if (!payload) continue
+      try { onEvent(JSON.parse(payload) as BrowserStreamEvent) } catch { /* 坏帧跳过，不断流 */ }
     }
   }
 }

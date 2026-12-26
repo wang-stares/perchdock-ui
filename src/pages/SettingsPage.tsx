@@ -59,6 +59,7 @@ const BLOCKS = {
   'storage-download': '下载行为',
   'storage-reset': '重置偏好',
   'agent-network': '联网读取',
+  'agent-browser': '浏览器',
   'agent-memory': '本机记忆',
   'update-auto': '自动更新',
   'update-state': '当前版本与诊断',
@@ -77,7 +78,7 @@ const pageMeta: Record<SettingsPageId, { title: string; description: string; ico
   'chat-input': { title: '对话与输入', description: '发送快捷键。', icon: ChatIcon },
   'chat-reading': { title: '阅读与工作显示', description: '消息、步骤、代码和长文的阅读方式；立即生效。', icon: ChatIcon },
   fonts: { title: '字体库', description: '浏览、下载和上传对话阅读字体；界面仍使用系统字体。', icon: FontIcon },
-  agent: { title: 'Agent 与记忆', description: '默认工作区、联网读取授权，以及本机记忆的概览与清理。', icon: AgentIcon },
+  agent: { title: 'Agent 与记忆', description: '默认工作区、联网读取授权、无头浏览器模式，以及本机记忆的概览与清理。', icon: AgentIcon },
   backend: { title: '后端与设备', description: '推理后端、硬件预算、显卡加速与 Edge0 连接。', icon: ModelIcon },
   recommendations: { title: '模型选择与推荐', description: '量化档位、推荐偏好、评估口径与显存相关的高级策略。', icon: SlidersHorizontal },
   sources: { title: '模型来源', description: '模型目录与下载来源；开关会立即参与搜索和候选过滤。', icon: Download },
@@ -2440,6 +2441,24 @@ function AgentSettings({ settings, onChange }: {
       </section>
 
       <section className="settings-card settings-detail-card">
+        <BlockTitle id="agent-browser" />
+        <div className="setting-row" id="setting-browser-headless">
+          <div className="setting-copy">
+            <div className="setting-name">无头浏览器模式</div>
+            <div className="setting-desc">
+              默认关闭。关闭时，模型按需要调用「内置浏览器」或「系统浏览器窗口」——前者把真实的 Edge / Chrome 页面显示在右侧工作区的浏览器页签里（可以登录、点击、输入），后者用系统里装的浏览器正常开一个窗口。
+              打开后，浏览器只在后台运行：没有窗口，也没有画面，模型自己用 browser 工具操控它（打开网页、点按钮、填表单），再把结果带回对话。设置改动会立即生效：打开时正在显示的浏览器会被关掉。
+            </div>
+          </div>
+          <Toggle
+            checked={settings.browserHeadless}
+            label="无头浏览器模式"
+            onChange={next => onChange({ browserHeadless: next })}
+          />
+        </div>
+      </section>
+
+      <section className="settings-card settings-detail-card">
         <div className="sources-head" id="agent-memory-title">
           <div>
             <div className="setting-name">本机记忆</div>
@@ -3244,6 +3263,7 @@ const searchIndex: SearchEntry[] = [
   { page: 'fonts', title: '对话阅读字体与字体库', keywords: '字体 字号 MiSans 宋体 黑体 多语言 下载 预览 上传 ttf otf woff', targetId: 'font-library-title' },
   { page: 'agent', title: '默认工作区', keywords: '默认工作区 工作目录 工作区 文件夹 路径 本地项目 workspace 根目录 目录 切换 新建', targetId: 'agent-workspace-title' },
   { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
+  { page: 'agent', title: '无头浏览器模式', keywords: '无头 浏览器 headless browser 网页 后台 内置浏览器 系统浏览器 操控', targetId: 'setting-browser-headless' },
   { page: 'agent', title: '本机记忆与清空', keywords: '记忆 备忘 会话 工作目录 全局 memory 删除', targetId: 'agent-memory-title' },
   { page: 'backend', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动 切换', targetId: 'setting-backend' },
   { page: 'backend', title: '硬件、显存与推理预算', keywords: '处理器 CPU 内存 显卡 GPU 显存 预算 设备', targetId: 'inference-hardware' },
@@ -3638,7 +3658,7 @@ export function SettingsPage({ settings, onChange, hardware, guideSignals, onGui
       case 'chat-input': return settings.chatSendKey === 'ctrl-enter' ? 'Ctrl+Enter 发送' : 'Enter 发送'
       case 'chat-reading': return settings.chatFontSize === 'large' ? '大字号' : settings.chatFontSize === 'small' ? '小字号' : '标准字号'
       case 'fonts': return fontLabel(settings.chatFont)
-      case 'agent': return settings.agentNetwork ? '联网已开启' : '联网已关闭'
+      case 'agent': return settings.browserHeadless ? '无头浏览器' : settings.agentNetwork ? '联网已开启' : '联网已关闭'
       case 'backend': return backendLabel(settings.backend)
       case 'recommendations': return settings.modelWeightMode === 'fixed' ? `固定 ${settings.modelPreferredQuant}` : settings.modelWeightMode === 'ask' ? '下载时选择' : '自动推荐'
       case 'downloads': return `${settings.downloadConcurrency} 路下载`
