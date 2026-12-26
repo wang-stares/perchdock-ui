@@ -2662,13 +2662,15 @@ button.strip-chip:hover { background: var(--surface-hover); }
   font-size: 10px; font-weight: var(--fw-semibold); opacity: .78;
 }
 .composer-menu-anchor { position: relative; display: inline-flex; align-items: center; }
-.composer-foot .composer-end { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
-.composer-menu-anchor.composer-model-anchor { margin-left: 2px; }
+/* 模型筹码里的「思考·自动」比原来的「最高」长一截：窄窗里整组要能让位，先省略模型名，别把筹码顶出底栏。 */
+.composer-foot .composer-end { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+.composer-foot .composer-end .send-btn { flex: none; }
+.composer-menu-anchor.composer-model-anchor { margin-left: 2px; flex: 0 1 auto; min-width: 0; max-width: 320px; }
 .composer-foot .composer-model-btn {
   height: 28px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px;
   border-radius: var(--radius-pill); background: var(--surface-soft); color: var(--text-2);
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: var(--fs-meta); font-weight: var(--fw-semibold); max-width: 320px;
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold); min-width: 0; max-width: 100%;
 }
 .composer-foot .composer-model-btn:hover { background: var(--surface-hover); color: var(--text); }
 .composer-foot .composer-model-btn.warn { color: var(--warn); background: var(--warn-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent); }

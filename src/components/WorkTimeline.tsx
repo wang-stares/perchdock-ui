@@ -46,6 +46,7 @@ function ToolIcon({ name, status }: { name: string; status: AgentToolStatus }) {
   if (status === 'run') return <Loader2 size={13} className="work-spin" />
   const size = 13
   switch (name) {
+    case 'thinking': return <Sparkles size={size} />
     case 'write_file':
     case 'replace_in_file': return <Pencil size={size} />
     case 'read_file': return <BookOpen size={size} />
@@ -230,10 +231,15 @@ export function WorkTimeline({ items, live, startedAt, onHeightChange, mode = 'n
   }, [rows, diffs])
 
   const latestId = rows.length ? rows[rows.length - 1].id : ''
-  const autoOpen = (id: string) => mode === 'detailed' ? true : mode === 'normal' ? id === latestId : false
+  const autoOpen = (id: string) => {
+    // 思考进行中一律展开：以往缩略档位下边想边看是看不到的，用户只看到「半天没动静」。
+    // 这一轮跑完（live=false）再按档位收回去，不再强行占着屏幕。
+    if (id === 'thinking' && live) return true
+    return mode === 'detailed' ? true : mode === 'normal' ? id === latestId : false
+  }
 
-  // 展开/收起会改上方高度：通知外层在贴底时补一帧。
-  useEffect(() => { onHeightChange?.() }, [manual, latestId, mode])
+  // 展开/收起、行数或思考文本变化会改上方高度：通知外层在贴底时补一帧（思考流式增长也要跟着贴底）。
+  useEffect(() => { onHeightChange?.() }, [manual, latestId, mode, live, thinking])
 
   function copy(text: string) {
     const writing = navigator.clipboard?.writeText(text)

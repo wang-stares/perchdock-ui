@@ -239,7 +239,7 @@ export async function takeInstallResult(): Promise<UpdateInstallResult | null> {
 }
 
 export async function streamChat(
-  body: { sessionId: string; model: string; content: string; images?: import('./types').ChatImagePayload[] },
+  body: { sessionId: string; model: string; content: string; images?: import('./types').ChatImagePayload[]; thinking?: string },
   onChunk: (chunk: StreamChunk) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -265,7 +265,8 @@ export async function streamChat(
   }
 }
 
-export interface AgentStreamBody { sessionId: string; model: string; content: string; profile?: string; planOnly?: boolean; followPlan?: boolean; allowAll?: boolean; effort?: string; images?: import('./types').ChatImagePayload[]; skills?: string[] }
+/** 思考强度档位：关 / 低 / 中 / 高 / 自动（缺省）。服务端按档位换算成思考 token 预算，自动 = 不传。 */
+export interface AgentStreamBody { sessionId: string; model: string; content: string; profile?: string; planOnly?: boolean; followPlan?: boolean; allowAll?: boolean; thinking?: string; images?: import('./types').ChatImagePayload[]; skills?: string[] }
 
 /** SSE 帧 id：`<runId>:<seq>`；解析失败按无 id 处理。 */
 interface StreamFrameId { runId: string; seq: number }

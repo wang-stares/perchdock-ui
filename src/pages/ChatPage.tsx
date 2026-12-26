@@ -10,14 +10,18 @@ import { ThinkingRow, WorkTimeline } from '../components/WorkTimeline'
 import type { AgentProfileId, AgentConfirm, AgentSkillInfo, GoalSnapshot, AgentEvent, AgentMemoryInfo, AgentWindowInfo, AgentTodoItem, AgentToolItem, ChatModels, ChatResult, ChatImagePayload, StoredSession, StoredTurn, WorkDisplayMode } from '../types'
 
 type PermissionMode = 'allow' | 'confirm' | 'plan'
-type EffortLevel = 'fast' | 'balanced' | 'high'
+/** 思考强度档位：控制模型「想多久」而不是回答写多长；后端换算成思考 token 预算。 */
+type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'auto'
 type ComposerMenu = 'project' | 'permission' | 'skill' | 'plugin' | 'model' | null
 
-const EFFORT_LABELS: Record<EffortLevel, string> = { fast: '快速', balanced: '均衡', high: '最高' }
-const EFFORT_NOTES: Record<EffortLevel, string> = {
-  fast: '少些探索轮次，直接动手（最多 16 轮）',
-  balanced: '探索与动手折中（最多 30 轮）',
-  high: '允许多步核查与返工（最多 40 轮）',
+const THINKING_LEVELS: ThinkingLevel[] = ['off', 'low', 'medium', 'high', 'auto']
+const THINKING_LABELS: Record<ThinkingLevel, string> = { off: '关', low: '低', medium: '中', high: '高', auto: '自动' }
+const THINKING_NOTES: Record<ThinkingLevel, string> = {
+  off: '不思考，直接回答（最快）',
+  low: '先想一小段再答（约 512 token）',
+  medium: '适中思考（约 1024 token）',
+  high: '想得更久再答（约 2048 token）',
+  auto: '不设上限，沿用模型默认（推荐）',
 }
 const PERMISSION_META: Record<PermissionMode, { label: string; note: string }> = {
   allow: { label: '全部允许', note: '工作区内读写与常规命令自动放行；危险操作仍被安全规则拦截，用户 ask 规则与交计划仍需确认' },
@@ -329,17 +333,17 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       localStorage.setItem('tianshu.agentPlanOnly', next === 'plan' ? '1' : '0')
     } catch { /* 忽略存储失败 */ }
   }
-  // 推理档位：映射为单轮执行预算（快速 16 轮 / 均衡 30 轮 / 最高 40 轮）。
-  const [effort, setEffortState] = useState<EffortLevel>(() => {
+  // 思考强度：关 / 低 / 中 / 高 / 自动，默认自动（= 不加限制，行为与以前一致）。
+  const [thinkingLevel, setThinkingLevelState] = useState<ThinkingLevel>(() => {
     try {
-      const saved = localStorage.getItem('tianshu.agentEffort')
-      if (saved === 'fast' || saved === 'balanced' || saved === 'high') return saved
+      const saved = localStorage.getItem('tianshu.agentThinking')
+      if (saved && (THINKING_LEVELS as string[]).includes(saved)) return saved as ThinkingLevel
     } catch { /* 忽略存储失败 */ }
-    return 'high'
+    return 'auto'
   })
-  function setEffort(next: EffortLevel) {
-    setEffortState(next)
-    try { localStorage.setItem('tianshu.agentEffort', next) } catch { /* 忽略存储失败 */ }
+  function setThinkingLevel(next: ThinkingLevel) {
+    setThinkingLevelState(next)
+    try { localStorage.setItem('tianshu.agentThinking', next) } catch { /* 忽略存储失败 */ }
   }
   // 输入框底栏胶囊菜单：同一时间只开一个，点外面 / Esc / 切会话收起。
   const [composerMenu, setComposerMenu] = useState<ComposerMenu>(null)
@@ -469,7 +473,9 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 这里只挡最危险的三类写——流式正文、思考增量、scrollTop。
   const selectingRef = useRef(false)
   const selectTimer = useRef<number | null>(null)
-  const pendingThinking = useRef('')
+  // 思考增量也先写 ref、按 32ms 合帧：一个 token 一次 setState 会让整个消息区每帧重渲染。
+  const thinkingBuf = useRef('')
+  const thinkingTimer = useRef<number | null>(null)
   const pendingScroll = useRef(false)
 
   function beginSelectGuard() {
@@ -487,11 +493,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     // 延后到下一宏任务：mouseup 之后浏览器紧接着派发 click，立刻重绘会把点击目标换掉。
     window.setTimeout(() => {
       if (streamBuf.current) setStreamText(streamBuf.current)
-      if (pendingThinking.current) {
-        const extra = pendingThinking.current
-        pendingThinking.current = ''
-        setRunThinking(prev => prev + extra)
-      }
+      if (thinkingBuf.current) setRunThinking(thinkingBuf.current)
       if (pendingScroll.current) {
         pendingScroll.current = false
         const el = messageListRef.current
@@ -519,6 +521,25 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (streamTimer.current !== null) { window.clearTimeout(streamTimer.current); streamTimer.current = null }
     streamBuf.current = ''
     setStreamText('')
+  }
+
+  /** 思考增量同样 30 次/秒合帧（buf 里始终是最新全文）；拖动选区期间只攒缓冲，收守卫时一次补齐。 */
+  function pushRunThinking(next: string) {
+    thinkingBuf.current = next
+    if (selectingRef.current) return
+    if (thinkingTimer.current !== null) return
+    thinkingTimer.current = window.setTimeout(() => {
+      thinkingTimer.current = null
+      if (selectingRef.current) return
+      setRunThinking(thinkingBuf.current)
+    }, 32)
+  }
+
+  /** 新一轮开始 / 切换会话时清空：定时器与缓冲一起清，上一轮的思考不会补到下一轮。 */
+  function clearRunThinking() {
+    if (thinkingTimer.current !== null) { window.clearTimeout(thinkingTimer.current); thinkingTimer.current = null }
+    thinkingBuf.current = ''
+    setRunThinking('')
   }
 
   const active = sessions.find(s => s.id === activeId) || null
@@ -1029,8 +1050,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         setGoalSuspended(event.goalSuspended === true)
         setRunModel(event.boundModel || event.model || '')
         setRunId(event.runId)
-        setRunThinking('')
-        pendingThinking.current = ''
+        clearRunThinking()
         setTimeline([])
         setTodo([])
         setSubtasks([])
@@ -1041,15 +1061,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         pushStreamText(streamBuf.current + event.text)
         break
       case 'thinking':
-        // 思考增量同样会重绘消息区：选区期间先攒着，收守卫时一次补齐。
-        if (selectingRef.current) { pendingThinking.current += event.text; break }
-        if (pendingThinking.current) {
-          const extra = pendingThinking.current
-          pendingThinking.current = ''
-          setRunThinking(prev => prev + extra + event.text)
-          break
-        }
-        setRunThinking(prev => prev + event.text)
+        // 模型边想边推（32ms 合帧）：以前整段等到 done 才有，界面看着像卡住。
+        pushRunThinking(thinkingBuf.current + event.text)
         break
       case 'tool':
         upsertTool({
@@ -1098,6 +1111,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         }
         if (event.emptyOutput) {
           setStopNote(prev => prev || '这一轮出现过「只有思考、没有正文」，内核已自动重试过。')
+        }
+        // 兜底：增量帧一个都没到（例如接上了只带终稿的旧后端）时，用 done 里带的整段思考补上，
+        // 不让「思考过程」一片空白。已经流式展示过的以流式文本为准，不重设。
+        if (event.thinking && thinkingBuf.current.length === 0) {
+          thinkingBuf.current = event.thinking
+          setRunThinking(event.thinking)
         }
         break
       }
@@ -1168,8 +1187,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     setResult(null)
     setStopNote('')
     setTimeline([])
-    setRunThinking('')
-    pendingThinking.current = ''
+    clearRunThinking()
     setTodo([])
     setSubtasks([])
     if (!followPlan) setApprovedPlan('')
@@ -1185,15 +1203,18 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     try {
       if (agentMode) {
         // 技能只作为本轮请求字段传给后端注入，不改写 content，避免引导句写进用户消息历史。
-        await streamAgent({ sessionId, model: effectiveModel, content, profile, planOnly: followPlan ? false : planOnly, followPlan, allowAll: permissionMode === 'allow', effort, images: imagePayload.length ? imagePayload : undefined, skills: selectedSkill ? [selectedSkill] : undefined }, event => {
+        await streamAgent({ sessionId, model: effectiveModel, content, profile, planOnly: followPlan ? false : planOnly, followPlan, allowAll: permissionMode === 'allow', thinking: thinkingLevel, images: imagePayload.length ? imagePayload : undefined, skills: selectedSkill ? [selectedSkill] : undefined }, event => {
           if (event.type === 'text') assembled += event.text
           handleAgentEvent(event)
         }, controller.signal)
       } else {
-        await streamChat({ sessionId, model: effectiveModel, content, images: imagePayload.length ? imagePayload : undefined }, chunk => {
+        await streamChat({ sessionId, model: effectiveModel, content, images: imagePayload.length ? imagePayload : undefined, thinking: thinkingLevel }, chunk => {
           if (chunk.type === 'delta' && chunk.text) {
             assembled += chunk.text
             pushStreamText(assembled)
+          } else if (chunk.type === 'thinking' && chunk.text) {
+            // 纯对话也边想边显示：思考过程挂在过程块里，正文照旧走流式气泡。
+            pushRunThinking(thinkingBuf.current + chunk.text)
           } else if (chunk.type === 'done' && chunk.result) {
             const final = chunk.result
             const finalText = final.text || assembled
@@ -1207,6 +1228,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
               }])
             }
             clearStreamText()
+            // 终稿已带着整段思考进了消息（上面的 ThinkingRow 会显示），过程块里的那份要撤掉，免得同屏两处。
+            clearRunThinking()
             if (final.error) setError(final.error)
           } else if (chunk.type === 'error') {
             setError(chunk.text || '生成失败')
@@ -1262,6 +1285,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   sendingRef.current = sending
   useEffect(() => () => {
     if (streamTimer.current !== null) window.clearTimeout(streamTimer.current)
+    if (thinkingTimer.current !== null) window.clearTimeout(thinkingTimer.current)
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current)
     if (sendingRef.current) stopRef.current()
   }, [])
@@ -1513,7 +1537,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   function renderMessage(message: UiMessage, index: number) {
     return (
       <div key={index} className={`message ${message.role}`}>
-        {message.role === 'assistant' && message.thinking && timeline.length === 0 && (
+        {/* 本轮的过程块（processAt 处）已经展示了 runThinking：刷新会话后消息里再带一份同样的思考时不重复显示。 */}
+        {message.role === 'assistant' && message.thinking && timeline.length === 0 && !(runThinking && index === processAt) && (
           <div className="msg-think">
             <ThinkingRow text={message.thinking} mode={workDisplay} />
           </div>
@@ -2125,10 +2150,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                 >
                   {boundModel ? <Lock aria-hidden /> : null}
                   <span className="composer-model-name">{boundModel || (loaded.length > 1 && !chosenModel ? '选择模型' : chipLabel)}</span>
-                  <span className="composer-effort-tag">{EFFORT_LABELS[effort]}<ChevronRight aria-hidden /></span>
+                  <span className="composer-effort-tag" data-tip={`思考强度：${THINKING_LABELS[thinkingLevel]}`}>思考·{THINKING_LABELS[thinkingLevel]}<ChevronRight aria-hidden /></span>
                 </button>
                 {composerMenu === 'model' && (
-                  <div className="composer-menu composer-menu-wide composer-menu-right" data-composer-menu role="menu" aria-label="模型与推理档位">
+                  <div className="composer-menu composer-menu-wide composer-menu-right" data-composer-menu role="menu" aria-label="模型与思考强度">
                     <div className="composer-menu-head">模型</div>
                     {boundModel.length === 0 && loaded.length > 1 ? (
                       <>
@@ -2152,19 +2177,19 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
                         <span><b>{chipLabel}</b><small>去「我的模型」启动 / 切换模型</small></span>
                       </button>
                     )}
-                    <div className="composer-menu-head" style={{ marginTop: 6 }}>推理档位</div>
-                    <div className="composer-menu-sub">映射为这一轮的执行预算；安全规则与确认档位不受影响</div>
-                    {(['fast', 'balanced', 'high'] as EffortLevel[]).map(level => (
+                    <div className="composer-menu-head" style={{ marginTop: 6 }}>思考强度</div>
+                    <div className="composer-menu-sub">控制模型想多久，不是回答写多长；自动 = 不设上限、沿用模型默认</div>
+                    {THINKING_LEVELS.map(level => (
                       <button
                         key={level}
                         type="button"
                         role="menuitemradio"
-                        aria-checked={effort === level}
-                        className={`composer-menu-item${effort === level ? ' on' : ''}`}
-                        onClick={() => { setEffort(level); setComposerMenu(null) }}
+                        aria-checked={thinkingLevel === level}
+                        className={`composer-menu-item${thinkingLevel === level ? ' on' : ''}`}
+                        onClick={() => { setThinkingLevel(level); setComposerMenu(null) }}
                       >
-                        <span><b>{EFFORT_LABELS[level]}</b><small>{EFFORT_NOTES[level]}</small></span>
-                        {effort === level && <Check aria-hidden />}
+                        <span><b>{THINKING_LABELS[level]}</b><small>{THINKING_NOTES[level]}</small></span>
+                        {thinkingLevel === level && <Check aria-hidden />}
                       </button>
                     ))}
                   </div>

@@ -242,7 +242,7 @@ export interface ModelDirectorySaveResult {
 export interface ModelDeleteResult { ok: boolean; message: string; revision?: number }
 
 
-export interface StreamChunk { type: 'delta' | 'done' | 'error' | 'warning'; text?: string; result?: ChatResult }
+export interface StreamChunk { type: 'delta' | 'thinking' | 'done' | 'error' | 'warning'; text?: string; result?: ChatResult }
 export interface ChatResult { text: string; completed: boolean; cancelled: boolean; error: string; completionTokens: number; promptTokens?: number; elapsedSeconds: number; thinking: string; tokensPerSecond: number; contextBudget?: number; contextWindow?: number }
 
 export type BackendChoice = 'auto' | 'embedded' | 'ollama' | 'edge0'
@@ -707,7 +707,7 @@ export type AgentEvent =
   | { type: 'tool'; runId: string; id: string; name: string; target: string; status: AgentToolStatus; detail?: string; ms?: number; round?: number }
   | { type: 'todo'; items: AgentTodoItem[]; warning?: string }
   | { type: 'confirm'; runId: string; callId: string; tool: string; target: string; title: string; detail: string; kind: string }
-  | { type: 'done'; runId: string; text: string; stop: string; rounds: number; toolCalls: number; error: string; todo: AgentTodoItem[]; planPath?: string; goal?: GoalSnapshot | null; goalSaveError?: string; window?: AgentWindowInfo; emptyOutput?: boolean; incompleteTodos?: number }
+  | { type: 'done'; runId: string; text: string; stop: string; rounds: number; toolCalls: number; error: string; todo: AgentTodoItem[]; planPath?: string; goal?: GoalSnapshot | null; goalSaveError?: string; window?: AgentWindowInfo; emptyOutput?: boolean; incompleteTodos?: number; thinking?: string }
   | { type: 'goal'; state: string; text: string; reason: string; ok: boolean }
   | { type: 'subtask'; runId: string; callId: string; taskId: string; label: string; phase: 'started' | 'ended'; status: string; detail?: string; ok?: boolean; ms?: number }
   | { type: 'error'; text: string; code?: string }
