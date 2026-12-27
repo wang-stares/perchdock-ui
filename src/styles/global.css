@@ -1043,8 +1043,6 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-browser-frame { display: block; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-drag: none; background: #fff; }
 .ws-browser-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 120px; padding: var(--sp-4); color: var(--text-3); font-size: var(--fs-body); }
 .ws-browser-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; pointer-events: none; }
-.ws-browser-note { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--text-3); font-size: var(--fs-meta); line-height: var(--lh-normal); }
-.ws-browser-note svg { flex: none; margin-top: 2px; }
 .ws-browser-notice { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--radius-sm); background: var(--surface-soft); color: var(--text); }
 .ws-browser-notice > svg { flex: none; margin-top: 2px; color: var(--text-3); }
 .ws-browser-notice-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); }

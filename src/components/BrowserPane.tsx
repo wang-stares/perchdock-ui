@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowLeft, ArrowRight, Globe, KeyRound, Loader2, Power, RotateCw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Globe, Loader2, Power, RotateCw, X } from 'lucide-react'
 import { api, streamBrowser } from '../api'
 import { hideBrowserHost, syncBrowserHost } from '../browserHost'
 import type { BrowserInputPayload, BrowserState } from '../types'
@@ -539,14 +539,6 @@ export function BrowserPane({ toast, active = true }: { toast: (message: string)
             />
           </>
         )}
-      </div>
-      <div className="ws-browser-note">
-        <KeyRound size={12} />
-        <span>
-          {embedded
-            ? '栖坞浏览器：页面直接内嵌在右侧，点击即可输入与滚动；地址栏可输入网址或搜索词（默认 Google）；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'
-            : '内置浏览器（兼容画面）：点画面后可直接输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'}
-        </span>
       </div>
     </div>
   )
