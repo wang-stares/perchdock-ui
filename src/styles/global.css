@@ -1007,6 +1007,11 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-web { display: flex; flex-direction: column; gap: var(--sp-3); }
 /* 右栏独立的「栖坞浏览器」视图：自绘简洁工具栏 + 右栏内嵌 WebView2 页面。 */
 .ws-browser { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
+/* 浏览器面板撑满右栏剩余高度：原来画面区固定 clamp(420px, 62vh, 760px)，窗口高时底部会空出一大块。
+   只在真有画面区（.ws-browser-view）时拉伸；无头 / 系统窗口 / 未启动的说明卡保持自然高度。 */
+.inspector-card.browser-card[hidden] { display: none; }
+.browser-card:has(.ws-browser-view) { flex: 1 1 0; min-height: 420px; display: flex; flex-direction: column; }
+.browser-card:has(.ws-browser-view) .ws-browser { flex: 1 1 0; min-height: 0; }
 .ws-browser-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ws-browser-nav { flex: none; display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); }
 .ws-browser-icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); cursor: pointer; transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out); }
@@ -1029,7 +1034,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .ws-browser-close:hover { background: var(--danger-soft); color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 26%, transparent); }
 .ws-browser-progress { height: 2px; border-radius: 2px; background: var(--accent); background-size: 40% 100%; background-repeat: no-repeat; background-image: linear-gradient(90deg, transparent, var(--accent), transparent); animation: ws-browser-slide 1.1s linear infinite; }
 @keyframes ws-browser-slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
-.ws-browser-view { position: relative; width: 100%; height: clamp(420px, 62vh, 760px); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
+.ws-browser-view { position: relative; width: 100%; flex: 1 1 0; min-height: 280px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
 .ws-browser-view.is-embedded { padding: 4px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 6px 18px -12px rgba(0, 0, 0, .28); }
 .ws-browser-embed { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: calc(var(--radius-sm) - 4px); overflow: hidden; background: radial-gradient(120% 80% at 50% 0%, var(--accent-softer), transparent 58%), var(--surface-soft); }
 .ws-browser-embed-wait { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-meta); }
