@@ -290,6 +290,7 @@ export function App() {
   const [jobs, setJobs] = useState<DownloadJob[]>([])
   const [backend, setBackend] = useState('本地推理')
   const [toastText, setToastText] = useState('')
+  const [chatWorking, setChatWorking] = useState(false)
   const [ready, setReady] = useState(false)
   const [bootError, setBootError] = useState('')
   const [bootAttempt, setBootAttempt] = useState(0)
@@ -355,23 +356,28 @@ export function App() {
   const motion = motionOn(settings.motion)
   useLayoutEffect(() => { setMotionEnabled(motion) }, [motion])
 
-  // 只有用户主动换页才记「上次页面」；判断用引擎的目标页，不读闭包里的 page（定时器与引导会拿着旧的 goPage 调它）。
-  // 第二个参数是点击原点：导航按钮把自己交出来，新页就从那颗按钮长出来。主舞台默认总是「长出来」，
-  // 没有浏览器后退语义；真要缩回去时由调用方显式传 direction=-1。
-  const goPage = useCallback((next: PageKey, origin?: HTMLElement | MorphRect | null, direction: 1 | -1 = 1) => {
-    if (next === target()) return
-    go(next, resolveOrigin(next, origin), direction)
-    try { localStorage.setItem('perchdock.lastPage', next) } catch { /* 隐私模式忽略 */ }
-  }, [target, go])
-
-  const openLibrary = useCallback((origin?: HTMLElement | null) => goPage('library', origin), [goPage])
-  const openModels = useCallback((origin?: HTMLElement | null) => goPage('models', origin), [goPage])
-
   const toast = useCallback((message: string) => {
     setToastText(message)
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToastText(''), 3200)
   }, [])
+
+  // 只有用户主动换页才记「上次页面」；判断用引擎的目标页，不读闭包里的 page（定时器与引导会拿着旧的 goPage 调它）。
+  // 第二个参数是点击原点：导航按钮把自己交出来，新页就从那颗按钮长出来。主舞台默认总是「长出来」，
+  // 没有浏览器后退语义；真要缩回去时由调用方显式传 direction=-1。
+  // AI 正在工作（对话页发送中）时禁止换页：切页会卸载 ChatPage 并取消当前执行，先提示用户等结束或手动停止。
+  const goPage = useCallback((next: PageKey, origin?: HTMLElement | MorphRect | null, direction: 1 | -1 = 1) => {
+    if (next === target()) return
+    if (chatWorking) {
+      toast('AI 正在工作中，完成或先停止后再切换页面')
+      return
+    }
+    go(next, resolveOrigin(next, origin), direction)
+    try { localStorage.setItem('perchdock.lastPage', next) } catch { /* 隐私模式忽略 */ }
+  }, [target, go, chatWorking, toast])
+
+  const openLibrary = useCallback((origin?: HTMLElement | null) => goPage('library', origin), [goPage])
+  const openModels = useCallback((origin?: HTMLElement | null) => goPage('models', origin), [goPage])
 
   // 下载轮询每 2.2 秒一次：列表没变就不 setState，否则整个 App（含对话页几十条消息）每 2.2 秒重渲染一次。
   async function refreshDownloads() {
@@ -831,6 +837,7 @@ export function App() {
             onOpenModels={openModels}
             onGuideChat={markGuideChat}
             onGuideWorkspace={markGuideWorkspace}
+            onBusyChange={setChatWorking}
           />
         )
       case 'library':
@@ -877,7 +884,7 @@ export function App() {
       <TitleBar page={page} />
       {ready && (
         <div className="workspace" data-nav={navExpanded ? 'open' : 'closed'}>
-          <CapsuleNav page={page} onNavigate={goPage} runningDownloads={running} backend={backend} expanded={navExpanded} onToggle={toggleNav} />
+          <CapsuleNav page={page} onNavigate={goPage} runningDownloads={running} backend={backend} expanded={navExpanded} locked={chatWorking} onToggle={toggleNav} />
           <main className="main shot-stage" id="main-content" tabIndex={-1}>
             <PageStage page={page} seq={seq} dir={dir} instant={instant} origin={origin} mode={settings.pageTransition}>
               {renderPage(page)}

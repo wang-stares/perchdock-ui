@@ -226,7 +226,7 @@ function MemoryBody({ memory, sending, onForgetNote, onForgetSession }: {
 
 // 对话页是全应用最重的一页：下载轮询、toast、更新检查都会引起 App 重渲染。
 // 这里用 memo 把它隔开——只要 agent 与四项偏好没变，父级重渲染不再带着整页消息一起重算。
-export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels, onGuideChat, onGuideWorkspace }: {
+export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFontSize, chatWrapLong, announce, workDisplay = 'normal', onOpenLibrary, onOpenModels, onGuideChat, onGuideWorkspace, onBusyChange }: {
   toast: (message: string) => void
   // 5.1.0 起只有一个统一 Agent，本页固定使用统一形态。
   agent: AgentProfileId
@@ -241,6 +241,8 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   /** 上手清单：发出第一条消息 / 打开过工作区时各通知一次，由 App 记进度。 */
   onGuideChat?: () => void
   onGuideWorkspace?: () => void
+  /** AI 正在工作（发送中）时通知 App，用于拦截页面切换；结束或卸载时复位。 */
+  onBusyChange?: (busy: boolean) => void
 }) {
   const [sessions, setSessions] = useState<StoredSession[]>([])
   const [activeId, setActiveId] = useState<string>('')
@@ -322,6 +324,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const cmdMenuRef = useRef<HTMLDivElement | null>(null)
   const [sending, setSending] = useState(false)
+  // 把「AI 正在工作」同步给 App：工作期间左侧页面切换会被拦截并提示，避免卸载 ChatPage 取消当前执行。
+  useEffect(() => {
+    onBusyChange?.(sending)
+  }, [sending, onBusyChange])
+  useEffect(() => () => { onBusyChange?.(false) }, [onBusyChange])
   // 正在撤销的锚点下标；null = 没有撤销在进行。
   const [undoing, setUndoing] = useState<number | null>(null)
   const [streamText, setStreamText] = useState('')
@@ -873,6 +880,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   }
 
   async function createSession() {
+    if (sending) { toast('AI 正在工作中，完成或先停止后再新建会话'); return }
     try {
       const session = await api.createSession('新会话', agent)
       setSessions(prev => [session, ...prev])
@@ -891,7 +899,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   }
 
   function openSession(session: StoredSession) {
-    if (sending) return
+    if (sending) { toast('AI 正在工作中，完成或先停止后再切换会话'); return }
     setSessionMenu(null)
     setActiveId(session.id)
     setGoal(null)

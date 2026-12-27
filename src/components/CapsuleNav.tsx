@@ -60,7 +60,7 @@ interface NavDragView {
  * 要往里面塞画布，伪元素塞不进去）；展开时图标旁直接排文字，浮出标签关掉。
  * 收起途中标签仍然挂着（labels 为真），由 CSS 原地淡出，播完才摘。
  */
-function NavItem({ item, active, labels, badge, drop, onClick }: {
+function NavItem({ item, active, labels, badge, drop, locked, onClick }: {
   item: NavEntry
   active: boolean
   /** 标签挂不挂：展开时挂，收起途中也挂（淡出），收起完再摘。 */
@@ -68,6 +68,8 @@ function NavItem({ item, active, labels, badge, drop, onClick }: {
   badge?: ReactNode
   /** 拖动经过这一项时高亮，松手才会真正换页。 */
   drop?: boolean
+  /** 对话中 AI 正在工作时锁定导航：仍可点击以便提示原因，但不显示可切换态。 */
+  locked?: boolean
   onClick: (origin: HTMLElement) => void
 }) {
   const Icon = item.icon
@@ -78,6 +80,7 @@ function NavItem({ item, active, labels, badge, drop, onClick }: {
       data-nav={item.key}
       onClick={event => onClick(event.currentTarget)}
       aria-current={active ? 'page' : undefined}
+      aria-disabled={locked && !active ? true : undefined}
       aria-label={labels ? undefined : item.label}
       data-guide={`nav-${item.key}`}
     >
@@ -107,12 +110,14 @@ function NavGroup({ label, index, children }: { label: string; index: number; ch
  * 选中气泡既能点也能拖：按住任一入口上下拖，气泡离开原位跟手移动（临时浮起一层 `.is-drag-ghost`，
  * 可跨过「设置」分隔线），松手落到最近一项并换页；没超过阈值仍是普通点击。
  */
-export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expanded, onToggle }: {
+export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expanded, locked = false, onToggle }: {
   page: PageKey
   onNavigate: (page: PageKey, origin?: HTMLElement) => void
   runningDownloads: number
   backend: string
   expanded: boolean
+  /** 对话中 AI 正在工作：不起拖、不可切换，页面切换由 App 统一拦截并提示。 */
+  locked?: boolean
   onToggle: () => void
 }) {
   const motion = useMotionEnabled()
@@ -143,7 +148,7 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || locked) return
     const button = (event.target as Element).closest<HTMLButtonElement>('.nav-item[data-nav]')
     if (!button || !event.currentTarget.contains(button)) return
     const aside = asideRef.current
@@ -257,6 +262,7 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
             labels={labels}
             badge={item.key === 'downloads' ? badge : undefined}
             drop={drag?.target === item.key}
+            locked={locked}
             onClick={origin => pageClick(item.key, origin)}
           />
         ))}
@@ -268,6 +274,7 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
           active={page === settingsItem.key}
           labels={labels}
           drop={drag?.target === settingsItem.key}
+          locked={locked}
           onClick={origin => pageClick(settingsItem.key, origin)}
         />
       </NavGroup>
