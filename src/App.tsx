@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { initApi, api, takeInstallResult } from './api'
+import { initBrowserHost } from './browserHost'
 import { TitleBar } from './components/TitleBar'
 import { CapsuleNav } from './components/CapsuleNav'
 import { SplashScreen } from './components/SplashScreen'
@@ -477,6 +478,13 @@ export function App() {
         getCurrentWindow().requestUserAttention(UserAttentionType.Informational))
       .catch(() => { /* 浏览器预览或窗口不在前台时忽略 */ })
   }, [jobs, settings.notifyDownloadComplete])
+
+  // 内置浏览器宿主：默认模式先在后台把隐藏的 WebView2 子视图建好，模型工具随时可以接上；
+// 无头模式只用后台 Edge / Chrome，不为了一个用不到的窗口多拉一份 WebView2。
+  useEffect(() => {
+    if (!ready || settings.browserHeadless) return
+    void initBrowserHost()
+  }, [ready, settings.browserHeadless])
 
   // 主题结算：system 跟系统偏好，scheduled 按本地时间。每 30 秒对齐一次；
   // 窗口从托盘恢复时立即补算，隐藏期间不跑计时也不影响结果。

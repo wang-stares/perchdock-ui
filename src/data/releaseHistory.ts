@@ -21,6 +21,28 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
     range: "2026-12-13 — 2026-12-27",
     items: [
       {
+        version: "5.4.0-beta.1",
+        date: "2026-12-27",
+        title: "内置浏览器更轻、更像栖坞的一部分",
+        sections: [
+          {
+            title: "优化",
+            items: [
+              { title: "内置浏览器更轻、更像栖坞的一部分", detail: "选择「内置浏览器」时，右栏显示栖坞自己的胶囊工具栏（后退 / 前进 / 刷新 / 地址栏 / 关闭），网页通过系统里已有的 WebView2 直接渲染在工具栏下方；点击、输入、滚动直接作用在页面上，不再靠截图和画面转发，也不会再出现一个完整的 Edge 窗口。" },
+              { title: "保留原来的三种模式", detail: "设置里的「无头浏览器模式」开关、系统浏览器窗口模式、以及模型的 browser 工具用法不变。无头模式和系统窗口模式仍然调用本机安装的 Edge / Chrome；内置模式改用系统自带的 WebView2（栖坞主界面本身也用它）。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "", detail: "内置浏览器目前是单页：target=\"_blank\" / window.open 会在当前页面打开，没有多标签和弹窗。" },
+              { title: "", detail: "内置浏览器的登录状态保存在独立资料目录（browser/host），与之前版本的 browser/profile 不互通，首次使用需要重新登录网站。" },
+              { title: "", detail: "已在发布前通过全量单测、Windows 构建桥编译与打包，以及 Linux 上的浏览器预览核对；Windows 安装版上内嵌页面的实际显示、点击、输入法、缩放与多显示器行为请在安装后确认。" },
+            ],
+          },
+        ],
+      },
+      {
         version: "5.3.0",
         date: "2026-12-27",
         title: "无头浏览器模式",

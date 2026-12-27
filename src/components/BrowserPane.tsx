@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowLeft, ArrowRight, Globe, KeyRound, Loader2, Power, RotateCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Globe, KeyRound, Loader2, Power, RotateCw, X } from 'lucide-react'
 import { api, streamBrowser } from '../api'
+import { hideBrowserHost, syncBrowserHost } from '../browserHost'
 import type { BrowserInputPayload, BrowserState } from '../types'
 
-// 右栏独立的「浏览器」视图（5.3.0）：真浏览器内核（系统里已装的 Edge / Chrome）+ CDP。
+// 右栏独立的「浏览器」视图（5.3.0 起）：同一个浏览器会话，三种呈现共用。
 //
-// 三种呈现方式共用同一个会话：
-// - builtin：有窗口但放在屏幕外，画面用 Page.startScreencast 串到这块面板；点击 / 滚轮 / 键盘转成 CDP 输入回放。
-// - system：正常显示的浏览器窗口，面板只给一句提示和「收回到右侧面板」。
-// - headless：设置里开了「无头浏览器模式」——浏览器只在后台跑（模型用 browser 工具操作），这里不显示画面。
+// - builtin：优先用壳层内嵌的 WebView2 原生子视图（host = "webview2"）——主窗口里直接显示网页，
+//   上面只画一条栖坞自己的简洁工具栏，不再启动完整 Edge、不再截图串流。没有内嵌宿主时（Linux / 旧壳层 / 浏览器预览）
+//   退回离屏 Edge/Chrome + CDP 截图串流，保留原来的点击 / 键盘回放。
+// - system：正常显示的系统 Edge / Chrome 窗口，面板只给一句提示和「收回到右侧面板」。
+// - headless：设置里开了「无头浏览器模式」——浏览器只在后台跑，这里不显示画面。
 //
 // 这里不主动关闭浏览器：切到别的右栏视图、收起右栏都不影响 agent 继续用；只有点工具栏的关闭按钮才关。
 
+type BrowserRuntimeState = BrowserState & { host?: string }
+
 const VIEW_MIN_WIDTH = 240
 const VIEW_MIN_HEIGHT = 200
+
+/** 内嵌原生页面永远盖在 DOM 上：这些浮层出现时先让原生页面让位，关掉再回来。 */
+const OVERLAY_SELECTOR = '.confirm-scrim, .composer-menu, .popover, .cmd-menu, .session-menu, .update-banner'
 
 /** 与内核 KeyTable 对齐：特殊键的 CDP 字段。 */
 const SPECIAL_KEYS: Record<string, { key: string; code: string; virtualKey: number; text?: string }> = {
@@ -55,7 +62,7 @@ function BrowserScreen({ subscribe, latest }: {
 }
 
 export function BrowserPane({ toast }: { toast: (message: string) => void }) {
-  const [state, setState] = useState<BrowserState | null>(null)
+  const [state, setState] = useState<BrowserRuntimeState | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -70,16 +77,20 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
   const readLatestFrame = useCallback(() => latestFrameRef.current, [])
 
   const viewRef = useRef<HTMLDivElement | null>(null)
+  const embedRef = useRef<HTMLDivElement | null>(null)
   const imgHostRef = useRef<HTMLDivElement | null>(null)
   const keysRef = useRef<HTMLTextAreaElement | null>(null)
   const composingRef = useRef(false)
   const wheelRef = useRef<{ x: number; y: number; dx: number; dy: number; timer: number | null }>({ x: 0, y: 0, dx: 0, dy: 0, timer: null })
   const viewportRef = useRef({ width: 0, height: 0 })
+  // 用户点了关闭就停在「未启动」，不要被「无头关闭且没在跑就自动打开」的 effect 立刻拉起来。
+  const manualClosedRef = useRef(false)
 
   const ensureRunning = useCallback(async (mode: 'builtin' | 'system' = 'builtin') => {
     setBusy(true)
     setError('')
     try {
+      manualClosedRef.current = false
       setState(await api.browserEnsure(mode))
     } catch (e) {
       setError(errorText(e, '浏览器没有启动成功'))
@@ -121,7 +132,7 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
 
   // 关掉无头模式且浏览器没在跑：自动在内置浏览器里打开（恢复右侧面板里正常看见页面）。
   useEffect(() => {
-    if (!state || busy) return
+    if (!state || busy || manualClosedRef.current) return
     if (!state.headless && !state.running) void ensureRunning('builtin')
   }, [state, busy, ensureRunning])
 
@@ -152,21 +163,65 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
 
   const closeBrowser = useCallback(async () => {
     setError('')
+    manualClosedRef.current = true
     try {
       const next = await api.browserClose()
       setState(next)
       toast('浏览器已关闭')
     } catch (e) {
+      manualClosedRef.current = false
       setError(errorText(e, '关闭失败'))
     }
   }, [toast])
 
   const builtinRunning = !!state && state.running && state.mode === 'builtin' && !state.headless
+  const embedded = builtinRunning && state?.host === 'webview2'
+
+  // 内嵌 WebView2：原生子页面直接盖在 .ws-browser-embed 这块占位区上，主界面只负责同步坐标和显隐。
+  // 浮层、滚出可视区、切换右栏或盖面时先用 CSS 让位，关掉后下一帧再显示。
+  useEffect(() => {
+    if (!embedded) return
+    let raf = 0
+    let lastCheck = 0
+    const apply = () => {
+      const el = embedRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const covered = !!document.querySelector(OVERLAY_SELECTOR)
+      const inView = rect.width >= 2 && rect.height >= 2
+        && rect.bottom > 0 && rect.right > 0
+        && rect.top < window.innerHeight && rect.left < window.innerWidth
+      if (!inView || covered) {
+        void hideBrowserHost()
+        return
+      }
+      void syncBrowserHost({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+    }
+    const loop = (time: number) => {
+      raf = window.requestAnimationFrame(loop)
+      // 32ms 节流：拖动窗口 / 调右栏宽度时跟手，又不至于每帧都做布局读取。
+      if (time - lastCheck < 32) return
+      lastCheck = time
+      apply()
+    }
+    raf = window.requestAnimationFrame(loop)
+    const observer = new ResizeObserver(apply)
+    if (embedRef.current) observer.observe(embedRef.current)
+    window.addEventListener('resize', apply)
+    document.addEventListener('scroll', apply, true)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      observer.disconnect()
+      window.removeEventListener('resize', apply)
+      document.removeEventListener('scroll', apply, true)
+      void hideBrowserHost(true)
+    }
+  }, [embedded])
 
   // 视口跟面板同尺寸：页面按面板宽度排版，画面 1:1 显示，点击坐标不用换算两次。
   useEffect(() => {
     const el = viewRef.current
-    if (!el || !builtinRunning) return
+    if (!el || !builtinRunning || embedded) return
     let timer = 0
     const apply = () => {
       const rect = el.getBoundingClientRect()
@@ -193,7 +248,7 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
   // 滚轮：React 的 onWheel 是 passive，拦不住页面滚动，这里挂原生监听；40ms 内的滚动合并成一次。
   useEffect(() => {
     const el = viewRef.current
-    if (!el || !builtinRunning || !state) return
+    if (!el || !builtinRunning || embedded || !state) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       const host = imgHostRef.current ?? el
@@ -223,7 +278,7 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
         wheelRef.current.timer = null
       }
     }
-  }, [builtinRunning, state, sendInput])
+  }, [builtinRunning, embedded, state, sendInput])
 
   const pointFromEvent = (clientX: number, clientY: number) => {
     const host = imgHostRef.current
@@ -243,21 +298,21 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
   }
 
   const onViewMouseDown = (e: MouseEvent) => {
-    if (!builtinRunning) return
+    if (!builtinRunning || embedded) return
     if (e.button !== 0) return
     e.preventDefault()
     focusKeys()
   }
 
   const onViewClick = (e: MouseEvent) => {
-    if (!builtinRunning) return
+    if (!builtinRunning || embedded) return
     const point = pointFromEvent(e.clientX, e.clientY)
     if (!point) return
     sendInput({ kind: 'click', x: point.x, y: point.y, clickCount: 1 })
   }
 
   const onViewDoubleClick = (e: MouseEvent) => {
-    if (!builtinRunning) return
+    if (!builtinRunning || embedded) return
     const point = pointFromEvent(e.clientX, e.clientY)
     if (!point) return
     sendInput({ kind: 'click', x: point.x, y: point.y, clickCount: 2 })
@@ -405,63 +460,93 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
   return (
     <div className="ws-browser">
       <div className="ws-browser-bar">
-        <button className="btn ghost icon sm" aria-label="后退" data-tip="后退" disabled={!state.canGoBack} onClick={() => void toolbarAction('back')}><ArrowLeft /></button>
-        <button className="btn ghost icon sm" aria-label="前进" data-tip="前进" disabled={!state.canGoForward} onClick={() => void toolbarAction('forward')}><ArrowRight /></button>
-        <button className="btn ghost icon sm" aria-label="刷新" data-tip="刷新" onClick={() => void toolbarAction('reload')}><RotateCw /></button>
-        <input
-          className="ws-address"
-          value={editing ? draft : shownUrl}
-          placeholder="输入网址，回车打开"
-          aria-label="网址"
-          spellCheck={false}
-          onFocus={e => { setEditing(true); setDraft(shownUrl); e.currentTarget.select() }}
-          onChange={e => setDraft(e.target.value)}
-          onBlur={() => setEditing(false)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              const url = draft
-              e.currentTarget.blur()
-              void navigate(url)
-            } else if (e.key === 'Escape') {
-              e.currentTarget.blur()
-            }
+        <div className="ws-browser-nav" role="group" aria-label="浏览器导航">
+          <button className="ws-browser-icon" type="button" aria-label="后退" title="后退" disabled={!state.canGoBack} onClick={() => void toolbarAction('back')}><ArrowLeft size={16} /></button>
+          <button className="ws-browser-icon" type="button" aria-label="前进" title="前进" disabled={!state.canGoForward} onClick={() => void toolbarAction('forward')}><ArrowRight size={16} /></button>
+          <button className="ws-browser-icon" type="button" aria-label="刷新" title="刷新" onClick={() => void toolbarAction('reload')}><RotateCw size={15} /></button>
+        </div>
+        <form
+          className={`ws-browser-address${editing ? ' is-editing' : ''}`}
+          onSubmit={e => {
+            e.preventDefault()
+            const url = draft
+            e.currentTarget.querySelector('input')?.blur()
+            void navigate(url)
           }}
-        />
-        <button className="btn ghost icon sm" aria-label="关闭浏览器" data-tip="关闭浏览器" onClick={() => void closeBrowser()}><Power /></button>
+        >
+          {state.loading
+            ? <Loader2 className="spin ws-browser-address-icon" size={14} />
+            : <Globe className="ws-browser-address-icon" size={14} />}
+          <input
+            value={editing ? draft : shownUrl}
+            placeholder="输入网址，回车打开"
+            aria-label="网址"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            onFocus={e => { setEditing(true); setDraft(shownUrl); e.currentTarget.select() }}
+            onChange={e => setDraft(e.target.value)}
+            onBlur={() => setEditing(false)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                e.currentTarget.blur()
+              }
+            }}
+          />
+          {editing && draft
+            ? <button type="button" className="ws-browser-clear" aria-label="清空地址" title="清空" onMouseDown={e => e.preventDefault()} onClick={() => setDraft('')}><X size={12} /></button>
+            : null}
+        </form>
+        <button className="ws-browser-close" type="button" aria-label="关闭浏览器" title="关闭浏览器" onClick={() => void closeBrowser()}><Power size={15} /></button>
       </div>
       {state.loading && <div className="ws-browser-progress" aria-hidden />}
       {error && <div className="ws-error">{error}</div>}
       {state.error && <div className="ws-error">{state.error}</div>}
       <div
-        className="ws-browser-view"
+        className={`ws-browser-view${embedded ? ' is-embedded' : ''}`}
         ref={viewRef}
         onMouseDown={onViewMouseDown}
         onClick={onViewClick}
         onDoubleClick={onViewDoubleClick}
         onContextMenu={e => e.preventDefault()}
       >
-        <div className="ws-browser-host" ref={imgHostRef}>
-          <BrowserScreen subscribe={subscribeFrame} latest={readLatestFrame} />
-        </div>
-        <textarea
-          ref={keysRef}
-          className="ws-browser-keys"
-          aria-label="浏览器键盘输入"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          onKeyDown={onKeysKeyDown}
-          onInput={onKeysInput}
-          onCompositionStart={() => { composingRef.current = true }}
-          onCompositionEnd={onKeysCompositionEnd}
-          onPaste={onKeysPaste}
-          onBlur={() => { composingRef.current = false }}
-        />
+        {embedded ? (
+          <div className="ws-browser-embed" ref={embedRef} aria-hidden="true">
+            <div className="ws-browser-embed-wait">
+              <span className="ws-browser-embed-mark"><Globe size={18} /></span>
+              <span>栖坞浏览器</span>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="ws-browser-host" ref={imgHostRef}>
+              <BrowserScreen subscribe={subscribeFrame} latest={readLatestFrame} />
+            </div>
+            <textarea
+              ref={keysRef}
+              className="ws-browser-keys"
+              aria-label="浏览器键盘输入"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              onKeyDown={onKeysKeyDown}
+              onInput={onKeysInput}
+              onCompositionStart={() => { composingRef.current = true }}
+              onCompositionEnd={onKeysCompositionEnd}
+              onPaste={onKeysPaste}
+              onBlur={() => { composingRef.current = false }}
+            />
+          </>
+        )}
       </div>
       <div className="ws-browser-note">
         <KeyRound size={12} />
-        <span>内置浏览器：点画面后可直接输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。</span>
+        <span>
+          {embedded
+            ? '栖坞浏览器：页面直接内嵌在右侧，点击即可输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'
+            : '内置浏览器（兼容画面）：点画面后可直接输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'}
+        </span>
       </div>
     </div>
   )
