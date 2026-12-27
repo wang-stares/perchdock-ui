@@ -2334,7 +2334,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
       {(docked || asDrawer) && (
       <aside
-        className={`chat-col inspector${asDrawer ? ' inspector-drawer' : ''}`}
+        className={`chat-col inspector${asDrawer ? ' inspector-drawer' : ''}${rightView === 'browser' ? ' is-browser' : ''}`}
         ref={drawerRef}
         role={asDrawer ? 'dialog' : undefined}
         inert={drawerLeaving}
