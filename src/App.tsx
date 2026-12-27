@@ -13,6 +13,7 @@ import { rectOf, type MorphRect } from './motion/sweep'
 import { LibraryPage } from './pages/LibraryPage'
 import { ModelsPage } from './pages/ModelsPage'
 import { ChatPage } from './pages/ChatPage'
+import { StatsPage } from './pages/StatsPage'
 import { DownloadsPage } from './pages/DownloadsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { pageKeys, type AgentProfileId, type AppSettings, type ChatModels, type DownloadJob, type HardwareProfile, type PageKey, type SettingsSaveStatus, type UpdateCheck } from './types'
@@ -111,6 +112,7 @@ const pageLabels: Record<PageKey, string> = {
   library: '模型库',
   models: '我的模型',
   chat: '对话',
+  stats: '统计',
   downloads: '下载中心',
   settings: '设置',
 }
@@ -835,6 +837,8 @@ export function App() {
         return <LibraryPage hardware={hardware} settings={settings} onChange={updateSettings} onHardware={() => { /* popover handled inside page */ }} jobs={jobs} toast={toast} />
       case 'models':
         return <ModelsPage toast={toast} onOpenChat={origin => goPage('chat', origin)} onOpenLibrary={openLibrary} />
+      case 'stats':
+        return <StatsPage />
       case 'downloads':
         return <DownloadsPage jobs={jobs} refresh={() => void refreshDownloads()} toast={toast} onOpenLibrary={openLibrary} />
       case 'settings':

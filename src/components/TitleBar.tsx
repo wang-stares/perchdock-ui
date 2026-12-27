@@ -5,6 +5,7 @@ const labels: Record<PageKey, string> = {
   library: '模型库',
   models: '我的模型',
   chat: '对话',
+  stats: '统计',
   downloads: '下载中心',
   settings: '设置',
 }

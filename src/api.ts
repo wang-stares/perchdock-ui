@@ -1,4 +1,4 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, BrowserState, BrowserInputPayload, BrowserStreamEvent, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StatsDashboard, StatsRange, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, BrowserState, BrowserInputPayload, BrowserStreamEvent, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
 
@@ -92,6 +92,9 @@ export const api = {
   /** 只回会话 id / 标题 / 绑定模型，不带 turns；「我的模型」页数绑定用，避免拉全量历史。 */
   sessionBindings: () =>
     request<{ sessions: SessionBinding[]; lastSessionId: string | null; revision: number }>('/api/chat/sessions/bindings'),
+  /** 用量统计：按时间范围与项目（工作区）查询 token、工具调用、耗时与对话次数。 */
+  stats: (range: StatsRange, project?: string) =>
+    request<StatsDashboard>(`/api/stats?range=${encodeURIComponent(range)}${project && project !== 'all' ? `&project=${encodeURIComponent(project)}` : ''}`),
   createSession: (title = '新会话', agent?: string) =>
     request<StoredSession>('/api/chat/sessions', { method: 'POST', body: JSON.stringify({ title, agent }) }),
   renameSession: (id: string, title: string) =>

@@ -1,6 +1,6 @@
-export type PageKey = 'library' | 'models' | 'chat' | 'downloads' | 'settings'
+export type PageKey = 'library' | 'models' | 'chat' | 'stats' | 'downloads' | 'settings'
 /** 主导航的固定顺序：换页时镜头按它在轨道上的先后决定往哪边走，标题栏页名条带也按它排。 */
-export const pageKeys: readonly PageKey[] = ['library', 'models', 'chat', 'downloads', 'settings']
+export const pageKeys: readonly PageKey[] = ['library', 'models', 'chat', 'stats', 'downloads', 'settings']
 
 /** 代理形态：5.1.0 起只有统一 Agent（办公与编程已合并），旧的 office / code 值只作兼容读入，不再发给后端做区分。 */
 export type AgentProfileId = 'agent'
@@ -784,4 +784,94 @@ export interface FontDownloadProgress {
   source: string
   attempt: number
   sourceCount: number
+}
+
+/** 用量统计的时间范围：今日 / 近 7 天 / 近 30 天 / 全部。 */
+export type StatsRange = 'today' | '7d' | '30d' | 'all'
+
+export interface UsageTotals {
+  turns: number
+  sessions: number
+  chatTurns: number
+  agentTurns: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls: number
+  durationMs: number
+  okTurns: number
+  cancelledTurns: number
+  errorTurns: number
+  limitedTurns: number
+  tokensUnreportedTurns: number
+}
+
+export interface DailyUsage {
+  date: string
+  turns: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls: number
+  durationMs: number
+}
+
+export interface ProjectUsage {
+  workspace: string
+  name: string
+  totals: UsageTotals
+  lastActivityAt: string
+}
+
+export interface ModelUsage {
+  model: string
+  turns: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls: number
+  durationMs: number
+}
+
+export interface KindUsage {
+  kind: 'chat' | 'agent' | string
+  label: string
+  turns: number
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls: number
+  durationMs: number
+}
+
+export interface RecentUsage {
+  id: string
+  at: string
+  kind: 'chat' | 'agent' | string
+  workspace: string
+  projectName: string
+  sessionId: string
+  title: string
+  model: string
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  toolCalls: number
+  rounds: number
+  durationMs: number
+  outcome: 'ok' | 'cancelled' | 'error' | 'limited' | string
+  tokensReported: boolean
+}
+
+export interface StatsDashboard {
+  range: StatsRange
+  project: string
+  projectName: string
+  generatedAt: string
+  totals: UsageTotals
+  projects: ProjectUsage[]
+  daily: DailyUsage[]
+  models: ModelUsage[]
+  kinds: KindUsage[]
+  recent: RecentUsage[]
 }

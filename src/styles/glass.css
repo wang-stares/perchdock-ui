@@ -74,7 +74,7 @@
 :where([data-skin="glass"]) :is(
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
-  .download-row, .empty-state, .library-summary
+  .download-row, .empty-state, .library-summary, .stats-card
 ) {
   background: var(--glass-sheet);
   box-shadow: var(--glass-elev), var(--glass-rim);
@@ -243,7 +243,7 @@
 @supports (corner-shape: squircle) {
   :where([data-skin="glass"]) :is(
     .capsule, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs, .workspace-panel,
-    .side-card, .settings-card, .inspector-card, .weight-picker, .empty-state, .library-summary, .composer,
+    .side-card, .settings-card, .inspector-card, .weight-picker, .empty-state, .library-summary, .stats-card, .composer,
     .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
   ) {
     corner-shape: squircle;
@@ -254,7 +254,7 @@
 :where([data-skin="glass"]) .app[data-motion="off"] :is(
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
-  .download-row, .empty-state, .library-summary, .composer,
+  .download-row, .empty-state, .library-summary, .stats-card, .composer,
   .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .btn, .toolbar-right,
   .settings-tab-pill, .settings-page-pill
 ) {
@@ -266,7 +266,7 @@
 :where([data-skin="glass"][data-contrast="high"]) :is(
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
-  .download-row, .empty-state, .library-summary, .composer, .capsule,
+  .download-row, .empty-state, .library-summary, .stats-card, .composer, .capsule,
   .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .btn, .toolbar-right,
   .settings-tab-pill, .settings-page-pill,
   .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
@@ -310,7 +310,7 @@
 :where([data-skin="glass"][data-glass="shader"]) :is(
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
-  .download-row, .empty-state, .library-summary, .composer
+  .download-row, .empty-state, .library-summary, .stats-card, .composer
 ) {
   background: transparent;
   box-shadow: var(--glass-elev);
@@ -386,7 +386,7 @@
    面板一旦 overflow:hidden，画布就会被 CSS 的圆角切掉，边缘光在肩部被削平。
    卡片右上角那团强调色光晕（.model-card::after）原本靠 overflow:hidden 裁在卡内，
    这里直接撤掉——玻璃的光泽由着色器给。 */
-:where([data-skin="glass"][data-glass="shader"]) :is(.model-card, .library-summary) {
+:where([data-skin="glass"][data-glass="shader"]) :is(.model-card, .library-summary, .stats-card) {
   overflow: visible;
 }
 :where([data-skin="glass"][data-glass="shader"]) .model-card::after { content: none; }
@@ -407,7 +407,7 @@
 :where([data-skin="glass"][data-glass="shader"][data-contrast="high"]) :is(
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
-  .download-row, .empty-state, .library-summary, .composer, .capsule,
+  .download-row, .empty-state, .library-summary, .stats-card, .composer, .capsule,
   .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .toolbar-right,
   .settings-tab-pill, .settings-page-pill,
   .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu

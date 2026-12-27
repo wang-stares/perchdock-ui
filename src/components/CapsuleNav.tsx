@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { Boxes, Cpu, DownloadCloud, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
+import { BarChart3, Boxes, Cpu, DownloadCloud, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import type { PageKey } from '../types'
 import { APP_VERSION } from '../version'
 import { getRuntimeVersion } from '../api'
@@ -10,6 +10,7 @@ const items: { key: PageKey; label: string; icon: typeof Boxes }[] = [
   { key: 'library', label: '模型库', icon: Boxes },
   { key: 'models', label: '我的模型', icon: Cpu },
   { key: 'chat', label: '对话', icon: MessageSquareText },
+  { key: 'stats', label: '统计', icon: BarChart3 },
   { key: 'downloads', label: '下载中心', icon: DownloadCloud },
 ]
 
