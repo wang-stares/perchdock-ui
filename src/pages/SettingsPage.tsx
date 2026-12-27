@@ -2456,6 +2456,45 @@ function AgentSettings({ settings, onChange }: {
             onChange={next => onChange({ browserHeadless: next })}
           />
         </div>
+        <div className="setting-row" id="setting-browser-search-engine">
+          <div className="setting-copy">
+            <div className="setting-name">地址栏搜索引擎</div>
+            <div className="setting-desc">
+              可选 Google、Bing、百度、抖音搜索或 DuckDuckGo，默认 Google。在地址栏输入搜索词（带空格、中文，或在最前面加「?」）时用这个引擎搜索；输入完整网址仍直接打开。选 Google 时需要能访问 Google，可在下面填写代理。
+            </div>
+          </div>
+          <select
+            className="settings-input settings-select"
+            aria-label="地址栏搜索引擎"
+            value={settings.browserSearchEngine}
+            onChange={event => onChange({ browserSearchEngine: event.target.value as AppSettings['browserSearchEngine'] })}
+          >
+            <option value="google">Google（默认）</option>
+            <option value="bing">Bing</option>
+            <option value="baidu">百度</option>
+            <option value="douyin">抖音搜索</option>
+            <option value="duckduckgo">DuckDuckGo</option>
+          </select>
+        </div>
+        <div className="setting-row" id="setting-browser-proxy">
+          <div className="setting-copy">
+            <div className="setting-name">浏览器代理</div>
+            <div className="setting-desc">
+              填了代理后，内置浏览器、系统浏览器窗口和无头浏览器都通过它联网；留空则跟随系统代理。支持 http://、https:// 和 socks5://，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。保存后会自动重启正在运行的浏览器，让新代理生效。
+            </div>
+          </div>
+          <input
+            className="settings-input"
+            style={{ width: 230 }}
+            value={settings.browserProxy}
+            placeholder="留空跟随系统代理"
+            aria-label="浏览器代理"
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            onChange={event => onChange({ browserProxy: event.target.value })}
+          />
+        </div>
       </section>
 
       <section className="settings-card settings-detail-card">
@@ -3264,6 +3303,8 @@ const searchIndex: SearchEntry[] = [
   { page: 'agent', title: '默认工作区', keywords: '默认工作区 工作目录 工作区 文件夹 路径 本地项目 workspace 根目录 目录 切换 新建', targetId: 'agent-workspace-title' },
   { page: 'agent', title: '允许代理联网读取网页', keywords: '联网 网页 web_fetch browser 浏览器 搜索 子体 权限 授权', targetId: 'setting-agent-network' },
   { page: 'agent', title: '无头浏览器模式', keywords: '无头 浏览器 headless browser 网页 后台 内置浏览器 系统浏览器 操控', targetId: 'setting-browser-headless' },
+  { page: 'agent', title: '地址栏搜索引擎', keywords: '搜索 搜索引擎 谷歌 google 必应 bing 百度 抖音 douyin duckduckgo 地址栏 默认', targetId: 'setting-browser-search-engine' },
+  { page: 'agent', title: '浏览器代理', keywords: '代理 proxy 谷歌 google 搜索 socks5 http 127.0.0.1 7890 1080 网络', targetId: 'setting-browser-proxy' },
   { page: 'agent', title: '本机记忆与清空', keywords: '记忆 备忘 会话 工作目录 全局 memory 删除', targetId: 'agent-memory-title' },
   { page: 'backend', title: '推理后端', keywords: '后端 ollama edge0 内置 llama 自动 切换', targetId: 'setting-backend' },
   { page: 'backend', title: '硬件、显存与推理预算', keywords: '处理器 CPU 内存 显卡 GPU 显存 预算 设备', targetId: 'inference-hardware' },

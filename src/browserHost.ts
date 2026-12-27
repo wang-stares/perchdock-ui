@@ -81,6 +81,15 @@ export function syncBrowserHost(rect: BrowserHostRect | null): Promise<void> {
   })
 }
 
+/** 代理等启动参数变化后重建隐藏宿主；调用前确保代理设置已经写入磁盘。 */
+export function reconfigureBrowserHost(): Promise<void> {
+  return enqueue(async () => {
+    lastKey = ''
+    shown = false
+    await invokeHost('browser_host_reconfigure')
+  })
+}
+
 /** 隐藏原生页面；占位区域被遮挡、切页、关闭或切模式时调用。 */
 export function hideBrowserHost(force = false): Promise<void> {
   return enqueue(() => applyHide(force))

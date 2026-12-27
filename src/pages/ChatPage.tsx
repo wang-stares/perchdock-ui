@@ -2365,12 +2365,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
             onWorkspaceChanged={handleWorkspaceChanged}
           />
         )}
-        {rightView === 'browser' && (
-          <section className="inspector-card browser-card">
-            <div className="inspector-title">浏览器</div>
-            <BrowserPane toast={toast} />
-          </section>
-        )}
+        {/* 浏览器面板保持挂载：切去工作区 / 记忆再切回来不重连 SSE，也不重建内嵌视图。 */}
+        <section className="inspector-card browser-card" hidden={rightView !== 'browser'}>
+          <div className="inspector-title">浏览器</div>
+          <BrowserPane toast={toast} active={rightView === 'browser'} />
+        </section>
         {rightView === 'memory' && (
           <section className="inspector-card">
             <div className="inspector-title">记忆</div>

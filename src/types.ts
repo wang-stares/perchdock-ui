@@ -315,6 +315,10 @@ export interface AppSettings {
   /** 无头浏览器模式：开启后浏览器只在后台跑（不显示窗口也不显示画面），模型自己操控并把结果带回对话；
    *  关闭时模型按需调用内置浏览器（显示在右栏「浏览器」视图）或系统浏览器窗口。 */
   browserHeadless: boolean
+  /** 地址栏搜索默认使用的搜索引擎：google（默认）/ bing / baidu / douyin / duckduckgo。 */
+  browserSearchEngine: 'google' | 'bing' | 'baidu' | 'douyin' | 'duckduckgo'
+  /** 浏览器代理：http:// / https:// / socks5:// host:port；留空跟随系统代理。 */
+  browserProxy: string
   /** 关闭主窗口时收进托盘；关掉后点关闭就是退出。 */
   closeToTray: boolean
   /** 同时下载数，1–3；改后重启应用生效。 */

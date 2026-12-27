@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { initApi, api, takeInstallResult } from './api'
-import { initBrowserHost } from './browserHost'
+import { initBrowserHost, reconfigureBrowserHost } from './browserHost'
 import { TitleBar } from './components/TitleBar'
 import { CapsuleNav } from './components/CapsuleNav'
 import { SplashScreen } from './components/SplashScreen'
@@ -21,7 +21,7 @@ import { onAccent, accentInk } from './theme/accent'
 import { startGlass, stopGlass } from './glass'
 import { TipLayer } from './components/TipLayer'
 
-const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', skin: 'ink', tint: 'ink', tintSeed: '#8a7fb0', tintStrength: 40, material: 'acrylic', materialDepth: 50, cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#2e6bff', accentDark: '#4d86ff', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, browserHeadless: false, closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', modelWeightMode: 'auto', modelPreference: 'balanced', modelPreferredQuant: 'Q4_K_M', modelFitContext: 8192, modelAllowCpuOffload: true, modelKvCacheType: 'f16', modelFlashAttention: true, modelUseMeasuredPerformance: true, modelMinDecodeTokensPerSecond: 0, modelCatalogGrouping: 'merged', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
+const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', skin: 'ink', tint: 'ink', tintSeed: '#8a7fb0', tintStrength: 40, material: 'acrylic', materialDepth: 50, cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#2e6bff', accentDark: '#4d86ff', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, browserHeadless: false, browserSearchEngine: 'google', browserProxy: '', closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', modelWeightMode: 'auto', modelPreference: 'balanced', modelPreferredQuant: 'Q4_K_M', modelFitContext: 8192, modelAllowCpuOffload: true, modelKvCacheType: 'f16', modelFlashAttention: true, modelUseMeasuredPerformance: true, modelMinDecodeTokensPerSecond: 0, modelCatalogGrouping: 'merged', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
 
 // 自动检查：启动后先查一次，之后每 6 小时一次；窗口重新获得焦点时最多每 30 分钟补查一次。
 // 定时检查走 force=true 绕开 24 小时落盘缓存，但仍带 ETag，仓库没变时 GitHub 回 304 不耗配额。
@@ -485,6 +485,29 @@ export function App() {
     if (!ready || settings.browserHeadless) return
     void initBrowserHost()
   }, [ready, settings.browserHeadless])
+
+  // 浏览器代理改动：等设置落盘后重建内嵌 WebView2 宿主（新代理参数在创建时生效），再关掉旧会话，
+  // 面板里的浏览器会自动按新代理重新连接；无头 / 系统窗口模式也会在下次启动时用上新代理。
+  const browserProxyApplied = useRef(settings.browserProxy)
+  useEffect(() => {
+    if (!ready || browserProxyApplied.current === settings.browserProxy) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          await flushSettings()
+          if (cancelled) return
+          if (!settings.browserHeadless) await reconfigureBrowserHost()
+          await api.browserClose().catch(() => undefined)
+          if (!cancelled) browserProxyApplied.current = settings.browserProxy
+        } catch { /* 设置没保存成功就保留旧代理，下次改动再试 */ }
+      })()
+    }, 650)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [ready, settings.browserHeadless, settings.browserProxy, flushSettings])
 
   // 主题结算：system 跟系统偏好，scheduled 按本地时间。每 30 秒对齐一次；
   // 窗口从托盘恢复时立即补算，隐藏期间不跑计时也不影响结果。

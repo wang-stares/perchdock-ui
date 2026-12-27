@@ -61,7 +61,7 @@ function BrowserScreen({ subscribe, latest }: {
   return <img className="ws-browser-frame" src={`data:image/jpeg;base64,${frame}`} alt="内置浏览器画面" draggable={false} />
 }
 
-export function BrowserPane({ toast }: { toast: (message: string) => void }) {
+export function BrowserPane({ toast, active = true }: { toast: (message: string) => void; active?: boolean }) {
   const [state, setState] = useState<BrowserRuntimeState | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -132,9 +132,9 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
 
   // 关掉无头模式且浏览器没在跑：自动在内置浏览器里打开（恢复右侧面板里正常看见页面）。
   useEffect(() => {
-    if (!state || busy || manualClosedRef.current) return
+    if (!active || !state || busy || manualClosedRef.current) return
     if (!state.headless && !state.running) void ensureRunning('builtin')
-  }, [state, busy, ensureRunning])
+  }, [active, state, busy, ensureRunning])
 
   const sendInput = useCallback((input: BrowserInputPayload) => {
     api.browserInput(input).catch(e => setError(errorText(e, '输入没有送出去')))
@@ -479,7 +479,7 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
             : <Globe className="ws-browser-address-icon" size={14} />}
           <input
             value={editing ? draft : shownUrl}
-            placeholder="输入网址，回车打开"
+            placeholder="输入网址或搜索，回车打开"
             aria-label="网址"
             spellCheck={false}
             autoCapitalize="off"
@@ -544,7 +544,7 @@ export function BrowserPane({ toast }: { toast: (message: string) => void }) {
         <KeyRound size={12} />
         <span>
           {embedded
-            ? '栖坞浏览器：页面直接内嵌在右侧，点击即可输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'
+            ? '栖坞浏览器：页面直接内嵌在右侧，点击即可输入与滚动；地址栏可输入网址或搜索词（默认 Google）；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'
             : '内置浏览器（兼容画面）：点画面后可直接输入与滚动；登录状态保存在专用资料目录里，不碰你平时用的浏览器。'}
         </span>
       </div>
