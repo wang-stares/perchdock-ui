@@ -115,10 +115,26 @@
 
 /* ── 内嵌片：控件只要边缘光，不加投影 ───────────────────────────────── */
 :where([data-skin="glass"]) :is(
-  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right
+  .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .btn, .toolbar-right
 ) {
   background: var(--glass-sheet);
   box-shadow: var(--glass-rim);
+}
+:where([data-skin="glass"]) .ps-select-trigger:hover:not(:disabled):not(.is-open) {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--glass-rim-hover);
+}
+:where([data-skin="glass"]) .theme-preset:hover {
+  background: var(--glass-sheet-raised);
+  box-shadow: var(--glass-rim-hover);
+}
+:where([data-skin="glass"]) .theme-preset:focus-visible {
+  box-shadow: var(--glass-rim), inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
+}
+/* 选中的预设卡沿用推荐档口径：强调色 7% 混底 + 42% 描边，再叠玻璃边缘光。 */
+:where([data-skin="glass"]) .theme-preset.is-active {
+  background: color-mix(in srgb, var(--accent) 7%, var(--glass-sheet));
+  box-shadow: var(--glass-rim), inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 :where([data-skin="glass"]) .btn:hover:not(.primary):not(.ghost):not(.danger) {
   background: var(--glass-sheet-raised);
@@ -129,7 +145,9 @@
   box-shadow: var(--shadow-sm), var(--glass-rim);
 }
 /* 聚焦环保留强调色，但玻璃边缘光不能被它顶掉：两者叠在一起。 */
-:where([data-skin="glass"]) :is(.search, .settings-search-wrap):focus-within {
+:where([data-skin="glass"]) :is(.search, .settings-search-wrap):focus-within,
+:where([data-skin="glass"]) .ps-select-trigger:focus-visible,
+:where([data-skin="glass"]) .ps-select-trigger.is-open {
   box-shadow: var(--glass-rim), inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
 }
 /* 推荐档：保留强调色描边，再叠上玻璃边缘光。 */
@@ -170,7 +188,7 @@
    两条路都不通，所以浮层一律近实心：只留一点通透让背后的颜色透上来，
    靠边缘光、圆角与投影读成「一片厚玻璃」。 */
 :where([data-skin="glass"]) :is(
-  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
 ) {
   background: var(--glass-sheet-float);
   box-shadow: var(--shadow-md), var(--glass-rim);
@@ -179,7 +197,9 @@
 :where([data-skin="glass"]) .toast { border-radius: var(--radius-pill); }
 /* 会话行菜单是窄浮层：别套浮层通用的 20px 大圆角，跟 4px 内边距 + 行圆角同心收成「内圆角 + 内边距」。
    悬停也改成半透明着色，不再用一块近实心的底盖住玻璃画布。 */
-:where([data-skin="glass"]) .session-menu { border-radius: calc(var(--radius-xs) + var(--sp-2)); }
+:where([data-skin="glass"]) :is(.session-menu, .ps-select-menu) { border-radius: calc(var(--radius-xs) + var(--sp-2)); }
+:where([data-skin="glass"]) .ps-select-option.is-active { background: color-mix(in srgb, var(--text) 7%, transparent); }
+:where([data-skin="glass"]) .ps-select-option.is-selected.is-active { background: var(--accent-soft); }
 :where([data-skin="glass"]) .session-menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 :where([data-skin="glass"]) .session-menu button.danger:hover { background: color-mix(in srgb, var(--danger) 11%, transparent); }
 /* 标签气泡也是浮层：收起态的胶囊导航靠它出标签，盖在正文之上。 */
@@ -224,7 +244,7 @@
   :where([data-skin="glass"]) :is(
     .capsule, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs, .workspace-panel,
     .side-card, .settings-card, .inspector-card, .weight-picker, .empty-state, .library-summary, .composer,
-    .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+    .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
   ) {
     corner-shape: squircle;
   }
@@ -235,7 +255,7 @@
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
   .download-row, .empty-state, .library-summary, .composer,
-  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right,
+  .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .btn, .toolbar-right,
   .settings-tab-pill, .settings-page-pill
 ) {
   transition: none;
@@ -247,9 +267,9 @@
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
   .download-row, .empty-state, .library-summary, .composer, .capsule,
-  .search, .settings-search-wrap, .segmented, .weight-option, .btn, .toolbar-right,
+  .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .btn, .toolbar-right,
   .settings-tab-pill, .settings-page-pill,
-  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
 ) {
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
@@ -310,14 +330,14 @@
   isolation: isolate;
 }
 /* 行菜单是悬浮上下文菜单，留一层软投影把它从背后的列表与页面边缘托起来；玻璃本体仍由着色器画。 */
-:where([data-skin="glass"][data-glass="shader"]) .session-menu {
+:where([data-skin="glass"][data-glass="shader"]) :is(.session-menu, .ps-select-menu) {
   background: transparent;
   box-shadow: var(--glass-elev);
   isolation: isolate;
 }
 /* 内嵌控件与浮层：只要玻璃本身，投影叠在别的片上会显脏。 */
 :where([data-skin="glass"][data-glass="shader"]) :is(
-  .search, .settings-search-wrap, .segmented, .weight-option, .toolbar-right,
+  .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .toolbar-right,
   .btn:not(.primary):not(.ghost):not(.danger),
   .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu
 ) {
@@ -332,6 +352,21 @@
 ):hover {
   background: transparent;
   box-shadow: var(--glass-elev-hover);
+}
+:where([data-skin="glass"][data-glass="shader"]) .ps-select-trigger:hover:not(:disabled):not(.is-open) {
+  background: transparent;
+  box-shadow: 0 0 0 1px var(--glass-edge);
+}
+:where([data-skin="glass"][data-glass="shader"]) .theme-preset:hover {
+  background: transparent;
+  box-shadow: var(--glass-elev-hover);
+}
+:where([data-skin="glass"][data-glass="shader"]) .theme-preset:focus-visible {
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
+}
+:where([data-skin="glass"][data-glass="shader"]) .theme-preset.is-active {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 :where([data-skin="glass"][data-glass="shader"]) .btn:not(.primary):not(.ghost):not(.danger):hover {
   background: transparent;
@@ -357,7 +392,9 @@
 :where([data-skin="glass"][data-glass="shader"]) .model-card::after { content: none; }
 
 /* 聚焦环 / 推荐档描边 / 高对比描边：inset 会被画布盖住，改外圈。 */
-:where([data-skin="glass"][data-glass="shader"]) :is(.search, .settings-search-wrap):focus-within {
+:where([data-skin="glass"][data-glass="shader"]) :is(.search, .settings-search-wrap):focus-within,
+:where([data-skin="glass"][data-glass="shader"]) .ps-select-trigger:focus-visible,
+:where([data-skin="glass"][data-glass="shader"]) .ps-select-trigger.is-open {
   box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-softer);
 }
 :where([data-skin="glass"][data-glass="shader"]) .weight-option.recommended {
@@ -371,9 +408,9 @@
   .model-card, .weight-picker, .settings-card, .side-card, .inspector-card,
   .workspace-panel, .chat-panel, .sessions-panel, .inspector-rail, .settings-page-nav, .settings-tabs,
   .download-row, .empty-state, .library-summary, .composer, .capsule,
-  .search, .settings-search-wrap, .segmented, .weight-option, .toolbar-right,
+  .search, .settings-search-wrap, .ps-select-trigger, .segmented, .weight-option, .theme-preset, .toolbar-right,
   .settings-tab-pill, .settings-page-pill,
-  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu
+  .popover, .toast, .confirm-dialog, .update-banner, .inspector-drawer, .cmd-menu, .session-menu, .ps-select-menu
 ) {
   box-shadow: 0 0 0 1px var(--line-strong);
 }

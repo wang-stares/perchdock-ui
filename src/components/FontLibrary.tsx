@@ -4,6 +4,7 @@ import { api } from '../api'
 import type { AppSettings, FontDownloadProgress, FontLibraryItem, FontLibraryState } from '../types'
 import { formatBytes } from './UpdatePanel'
 import { ConfirmDialog } from './SettingsControls'
+import { SelectMenu } from './SelectMenu'
 
 type FontTab = 'all' | 'installed' | 'custom'
 
@@ -301,14 +302,22 @@ export function FontLibrary({ value, onChange }: {
         </div>
 
         <div className="font-filters">
-          <select value={language} onChange={event => setLanguage(event.target.value)} aria-label="按语言筛选">
-            <option value="">全部语言</option>
-            {languages.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select value={style} onChange={event => setStyle(event.target.value)} aria-label="按风格筛选">
-            <option value="">全部风格</option>
-            {styles.map(item => <option key={item} value={item}>{item}</option>)}
-          </select>
+          <SelectMenu
+            size="sm"
+            className="font-filter-select"
+            ariaLabel="按语言筛选"
+            value={language}
+            onChange={setLanguage}
+            options={[{ value: '', label: '全部语言' }, ...languages.map(item => ({ value: item, label: item }))]}
+          />
+          <SelectMenu
+            size="sm"
+            className="font-filter-select"
+            ariaLabel="按风格筛选"
+            value={style}
+            onChange={setStyle}
+            options={[{ value: '', label: '全部风格' }, ...styles.map(item => ({ value: item, label: item }))]}
+          />
           <span className="font-count">{filtered.length} 款 · {state ? formatBytes(state.totalBytes) : '读取中'}</span>
         </div>
 

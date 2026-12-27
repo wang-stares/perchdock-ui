@@ -20,8 +20,9 @@ import { GuideChecklist, guideProgress, type GuideSignals } from '../components/
 import { ThemeIcon, StartupIcon, ChatIcon, FontIcon, ModelIcon, StorageIcon, AgentIcon, UpdateIcon, LogIcon, AboutIcon, AccessibilityIcon, GuideIcon } from '../components/SettingsIcons'
 import { defaultTintStrength, tintPresets, tintSolids, tintSwatchGroups } from '../theme/tint'
 import { accentPresets, onAccent } from '../theme/accent'
-import { appearancePresets, defaultAppearance, exportAppearance, parseAppearance } from '../theme/presets'
+import { appearanceKeys, appearancePresets, defaultAppearance, exportAppearance, parseAppearance, type AppearancePreset } from '../theme/presets'
 import { ConfirmDialog, NumberField } from '../components/SettingsControls'
+import { SelectMenu } from '../components/SelectMenu'
 import type { SettingsSaveStatus } from '../types'
 
 type SettingsPageId =
@@ -273,6 +274,11 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
   const activePreset = tintPresets.find(item => item.value === settings.tint)
   const lightPreview = tintSolids('light', settings.tint, settings.tintSeed, settings.tintStrength)
   const darkPreview = tintSolids('dark', settings.tint, settings.tintSeed, settings.tintStrength)
+  // 预设色板缩略图跟着当前明暗走；外观切换会触发重渲染，所以直接读根节点上的主题。
+  const presetDark = document.documentElement.dataset.theme === 'dark'
+  /** 整份外观字段都与预设一致才算选中：只差分毫的设置不冒充某个预设。 */
+  const matchesPreset = (preset: AppearancePreset) => appearanceKeys.every(key =>
+    String(settings[key]).toLowerCase() === String(preset.patch[key]).toLowerCase())
 
   /** 点「自定义」时从当前预设的种子与浓度起步，避免一下子跳成默认蓝。 */
   function chooseCustom() {
@@ -345,35 +351,52 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
     <>
       <section className="settings-card settings-detail-card">
         <BlockTitle id="appearance-theme" />
-        <div className="setting-row">
+        <div className="setting-row theme-preset-row">
           <div className="setting-copy">
             <div className="setting-name">主题预设</div>
             <div className="setting-desc">一键套用一整套外观；也能把当前外观导出成 JSON 备份，或导入别人分享的文件。导出只含外观字段，不含下载、推理与 Agent 设置。</div>
           </div>
           <div className="theme-presets">
             <div className="theme-preset-list" role="group" aria-label="主题预设">
-              {appearancePresets.map(preset => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="btn ghost sm"
-                  data-tip={preset.description}
-                  onClick={() => {
-                    setTransferError('')
-                    setTransferNote(`已套用预设「${preset.name}」：${preset.description}`)
-                    onChange(preset.patch)
-                  }}
-                >
-                  <Sparkles size={12} /> {preset.name}
-                </button>
-              ))}
+              {appearancePresets.map(preset => {
+                const active = matchesPreset(preset)
+                const solids = tintSolids(presetDark ? 'dark' : 'light', preset.patch.tint, preset.patch.tintSeed, preset.patch.tintStrength)
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`theme-preset${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    data-tip={preset.description}
+                    onClick={() => {
+                      setTransferError('')
+                      setTransferNote(`已套用预设「${preset.name}」：${preset.description}`)
+                      onChange(preset.patch)
+                    }}
+                  >
+                    <span
+                      className={`theme-preset-shot${preset.patch.skin === 'glass' ? ' is-glass' : ''}`}
+                      style={{ '--tp-canvas': solids.canvas, '--tp-rail': solids.rail, '--tp-surface': solids.surface, '--tp-accent': preset.patch.accent } as CSSProperties}
+                      aria-hidden
+                    >
+                      <i className="theme-preset-shot-rail" />
+                      <i className="theme-preset-shot-card" />
+                      <i className="theme-preset-shot-dot" />
+                    </span>
+                    <span className="theme-preset-foot">
+                      <span className="theme-preset-name">{preset.name}</span>
+                      <span className="theme-preset-check" aria-hidden><Check size={11} /></span>
+                    </span>
+                  </button>
+                )
+              })}
             </div>
             <div className="theme-preset-actions">
-              <button type="button" className="btn ghost sm" onClick={exportTheme}><Download size={12} /> 导出</button>
-              <button type="button" className="btn ghost sm" onClick={() => importInput.current?.click()}><Upload size={12} /> 导入</button>
+              <button type="button" className="btn sm" onClick={exportTheme}><Download size={12} /> 导出</button>
+              <button type="button" className="btn sm" onClick={() => importInput.current?.click()}><Upload size={12} /> 导入</button>
               <button
                 type="button"
-                className="btn ghost sm"
+                className="btn sm"
                 onClick={() => {
                   setTransferError('')
                   setTransferNote('已恢复默认外观；其余设置不受影响。')
@@ -1278,18 +1301,19 @@ function AdvancedInferenceSettings({ settings, onChange, saveSettingsNow }: {
           <div className="setting-name">上下文窗口</div>
           <div className="setting-desc">容纳对话预算和单次回复的窗口。自动档按 Agent 预算算，最低 12800；调大会多占内存 / 显存。</div>
         </div>
-        <select
-          className="settings-input settings-select"
-          aria-label="上下文窗口"
-          value={settings.inferenceContext}
-          onChange={e => onChange({ inferenceContext: Number(e.target.value) })}
-        >
-          <option value={0}>自动 · 12800</option>
-          <option value={16384}>16384 · 16K</option>
-          <option value={32768}>32768 · 32K</option>
-          <option value={65536}>65536 · 64K</option>
-          <option value={131072}>131072 · 128K</option>
-        </select>
+        <SelectMenu
+          className="settings-select"
+          ariaLabel="上下文窗口"
+          value={String(settings.inferenceContext)}
+          onChange={next => onChange({ inferenceContext: Number(next) })}
+          options={[
+            { value: '0', label: '自动 · 12800' },
+            { value: '16384', label: '16384 · 16K' },
+            { value: '32768', label: '32768 · 32K' },
+            { value: '65536', label: '65536 · 64K' },
+            { value: '131072', label: '131072 · 128K' },
+          ]}
+        />
       </div>
       <div className="setting-row">
         <div className="setting-copy">
@@ -1359,19 +1383,20 @@ function ModelDownloadSettings({ settings, onChange, part = 'basic' }: {
             f16 最稳；q8_0 约省一半 KV 显存，q4_0 更省但质量风险更高。量化缓存需要 Flash Attention，关掉后会自动回退 f16。
           </div>
         </div>
-        <select
-          className="settings-input settings-select"
-          aria-label="KV 缓存精度"
+        <SelectMenu
+          className="settings-select"
+          ariaLabel="KV 缓存精度"
           value={settings.modelKvCacheType}
-          onChange={e => onChange({
-            modelKvCacheType: e.target.value as AppSettings['modelKvCacheType'],
-            ...(e.target.value === 'f16' ? {} : { modelFlashAttention: true }),
+          onChange={next => onChange({
+            modelKvCacheType: next as AppSettings['modelKvCacheType'],
+            ...(next === 'f16' ? {} : { modelFlashAttention: true }),
           })}
-        >
-          <option value="f16">f16 · 兼容优先</option>
-          <option value="q8_0">q8_0 · 约省一半</option>
-          <option value="q4_0">q4_0 · 最省显存</option>
-        </select>
+          options={[
+            { value: 'f16', label: 'f16 · 兼容优先' },
+            { value: 'q8_0', label: 'q8_0 · 约省一半' },
+            { value: 'q4_0', label: 'q4_0 · 最省显存' },
+          ]}
+        />
       </div>
       <div className="setting-row" id="setting-flash-attention">
         <div className="setting-copy">
@@ -1400,18 +1425,19 @@ function ModelDownloadSettings({ settings, onChange, part = 'basic' }: {
           <div className="setting-name">最低解码速度</div>
           <div className="setting-desc">低于该值的档位在推荐里标记慢速；0 表示不限制。只影响排序与提示，不会把能跑的档位硬判为不可用。</div>
         </div>
-        <select
-          className="settings-input settings-select"
-          aria-label="最低解码速度"
-          value={settings.modelMinDecodeTokensPerSecond}
-          onChange={e => onChange({ modelMinDecodeTokensPerSecond: Number(e.target.value) })}
-        >
-          <option value={0}>不限制</option>
-          <option value={2}>2 tok/s</option>
-          <option value={5}>5 tok/s</option>
-          <option value={10}>10 tok/s</option>
-          <option value={20}>20 tok/s</option>
-        </select>
+        <SelectMenu
+          className="settings-select"
+          ariaLabel="最低解码速度"
+          value={String(settings.modelMinDecodeTokensPerSecond)}
+          onChange={next => onChange({ modelMinDecodeTokensPerSecond: Number(next) })}
+          options={[
+            { value: '0', label: '不限制' },
+            { value: '2', label: '2 tok/s' },
+            { value: '5', label: '5 tok/s' },
+            { value: '10', label: '10 tok/s' },
+            { value: '20', label: '20 tok/s' },
+          ]}
+        />
       </div>
       <div className="settings-callout">
         推荐流程：先按磁盘与显存 / 内存过硬门槛，再综合质量、预计速度、预算余量和来源可信度排序。
@@ -1448,9 +1474,14 @@ function ModelDownloadSettings({ settings, onChange, part = 'basic' }: {
           <div className="setting-name">首选量化</div>
           <div className="setting-desc">仅固定档位模式使用；放不下时只往更小档位降，不会选择跑不动的文件。</div>
         </div>
-        <select className="settings-input settings-select" aria-label="首选量化档位" disabled={mode !== 'fixed'} value={settings.modelPreferredQuant} onChange={e => onChange({ modelPreferredQuant: e.target.value })}>
-          {WEIGHT_QUANTS.map(quant => <option key={quant} value={quant}>{quant}</option>)}
-        </select>
+        <SelectMenu
+          className="settings-select"
+          ariaLabel="首选量化档位"
+          disabled={mode !== 'fixed'}
+          value={settings.modelPreferredQuant}
+          onChange={next => onChange({ modelPreferredQuant: next })}
+          options={WEIGHT_QUANTS.map(quant => ({ value: quant, label: quant }))}
+        />
       </div>
       <div className="setting-row" id="setting-recommend-preference">
         <div className="setting-copy">
@@ -1468,12 +1499,18 @@ function ModelDownloadSettings({ settings, onChange, part = 'basic' }: {
           <div className="setting-name">评估上下文</div>
           <div className="setting-desc">估算 KV 缓存与速度时使用的对话长度；越大，同样显存能容纳的上下文越少。</div>
         </div>
-        <select className="settings-input settings-select" aria-label="评估上下文" value={settings.modelFitContext} onChange={e => onChange({ modelFitContext: Number(e.target.value) })}>
-          <option value={4096}>4096 · 4K</option>
-          <option value={8192}>8192 · 8K</option>
-          <option value={16384}>16384 · 16K</option>
-          <option value={32768}>32768 · 32K</option>
-        </select>
+        <SelectMenu
+          className="settings-select"
+          ariaLabel="评估上下文"
+          value={String(settings.modelFitContext)}
+          onChange={next => onChange({ modelFitContext: Number(next) })}
+          options={[
+            { value: '4096', label: '4096 · 4K' },
+            { value: '8192', label: '8192 · 8K' },
+            { value: '16384', label: '16384 · 16K' },
+            { value: '32768', label: '32768 · 32K' },
+          ]}
+        />
       </div>
     </section>
   )
@@ -2463,18 +2500,19 @@ function AgentSettings({ settings, onChange }: {
               可选 Google、Bing、百度、抖音搜索或 DuckDuckGo，默认 Google。在地址栏输入搜索词（带空格、中文，或在最前面加「?」）时用这个引擎搜索；输入完整网址仍直接打开。选 Google 时需要能访问 Google，可在下面填写代理。
             </div>
           </div>
-          <select
-            className="settings-input settings-select"
-            aria-label="地址栏搜索引擎"
+          <SelectMenu
+            className="settings-select"
+            ariaLabel="地址栏搜索引擎"
             value={settings.browserSearchEngine}
-            onChange={event => onChange({ browserSearchEngine: event.target.value as AppSettings['browserSearchEngine'] })}
-          >
-            <option value="google">Google（默认）</option>
-            <option value="bing">Bing</option>
-            <option value="baidu">百度</option>
-            <option value="douyin">抖音搜索</option>
-            <option value="duckduckgo">DuckDuckGo</option>
-          </select>
+            onChange={next => onChange({ browserSearchEngine: next as AppSettings['browserSearchEngine'] })}
+            options={[
+              { value: 'google', label: 'Google（默认）' },
+              { value: 'bing', label: 'Bing' },
+              { value: 'baidu', label: '百度' },
+              { value: 'douyin', label: '抖音搜索' },
+              { value: 'duckduckgo', label: 'DuckDuckGo' },
+            ]}
+          />
         </div>
         <div className="setting-row" id="setting-browser-proxy">
           <div className="setting-copy">
@@ -3813,8 +3851,8 @@ export function SettingsPage({ settings, onChange, hardware, guideSignals, onGui
         </div>
         {saveStatus.phase !== 'idle' && (
           <div className={`settings-save-status is-${saveStatus.phase}`} role={saveStatus.phase === 'error' ? 'alert' : 'status'}>
-            {saveStatus.phase === 'saving' && <><RefreshCw size={12} className="spin" /><span>保存中…</span></>}
-            {saveStatus.phase === 'saved' && <><Check size={12} /><span>已保存</span></>}
+            {saveStatus.phase === 'saving' && <span className="chip settings-save-chip"><RefreshCw size={11} className="spin" /><span>保存中…</span></span>}
+            {saveStatus.phase === 'saved' && <span className="chip success settings-save-chip"><Check size={11} /><span>已保存</span></span>}
             {saveStatus.phase === 'error' && <><AlertCircle size={13} /><span className="settings-save-error">{saveStatus.error || '保存失败'}</span><button type="button" className="btn ghost sm" onClick={onRetrySave}>重试</button></>}
           </div>
         )}

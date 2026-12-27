@@ -147,7 +147,7 @@ function TraceStep({ row, open, onToggle, diff, copied, onCopy }: {
                   ))}
                 </div>
               )}
-              {!ready && row.detail && <pre className={`work-detail ${row.status === 'fail' ? 'fail' : ''}`}>{row.detail}</pre>}
+              {!ready && row.detail && <pre className={`work-detail ${row.name === 'thinking' ? 'is-thinking' : ''} ${row.status === 'fail' ? 'fail' : ''}`}>{row.detail}</pre>}
               {typeof row.round === 'number' && <div className="work-round">第 {row.round} 轮</div>}
             </div>
           </div>

@@ -32,24 +32,24 @@ export const GLASS_SELECTOR = [
   '.model-card', '.weight-picker', '.settings-card', '.side-card', '.inspector-card',
   '.workspace-panel', '.chat-panel', '.sessions-panel', '.inspector-rail', '.settings-page-nav',
   '.download-row', '.empty-state', '.library-summary', '.composer',
-  '.search', '.settings-search-wrap', '.segmented', '.weight-option', '.toolbar-right',
+  '.search', '.settings-search-wrap', '.ps-select-trigger', '.segmented', '.weight-option', '.theme-preset', '.toolbar-right',
   '.btn:not(.primary):not(.ghost):not(.danger)',
   '.settings-tabs', '.settings-tab-pill', '.settings-page-pill',
   '.capsule', '.capsule-pill',
-  '.popover', '.toast', '.confirm-dialog', '.update-banner', '.inspector-drawer', '.cmd-menu', '.session-menu',
+  '.popover', '.toast', '.confirm-dialog', '.update-banner', '.inspector-drawer', '.cmd-menu', '.session-menu', '.ps-select-menu',
   '.tip', '.tip-bubble',
 ].join(',')
 
 const APPEARANCE_ATTRS = ['data-skin', 'data-material', 'data-theme', 'data-contrast', 'data-material-depth', 'data-radius']
 /** 浮起的小控件：走 chromeVariant（更厚的膜面与更亮的边光），内容大卡片仍用材质档本色。 */
 const CHROME_SELECTOR = [
-  '.search', '.settings-search-wrap', '.segmented', '.weight-option', '.toolbar-right',
+  '.search', '.settings-search-wrap', '.ps-select-trigger', '.segmented', '.weight-option', '.theme-preset', '.toolbar-right',
   '.btn:not(.primary):not(.ghost):not(.danger)', '.capsule', '.tip', '.tip-bubble',
   '.settings-tabs', '.settings-page-nav',
 ].join(',')
 /** 浮层走近实心 floatVariant：浮在正文上方时防止底层文字透出，与 CSS 的 --glass-sheet-float 同口径。 */
 const FLOAT_SELECTOR = [
-  '.popover', '.toast', '.confirm-dialog', '.update-banner', '.inspector-drawer', '.cmd-menu', '.session-menu',
+  '.popover', '.toast', '.confirm-dialog', '.update-banner', '.inspector-drawer', '.cmd-menu', '.session-menu', '.ps-select-menu',
   '.tip', '.tip-bubble',
 ].join(',')
 /** 选中气泡走透镜变体：膜薄一点、边光与折射亮带更集中。 */
@@ -364,7 +364,7 @@ export class GlassLayer {
     if (!(target instanceof Element)) return
     if (target.matches('.capsule, .capsule-pill, .settings-tabs, .settings-page-nav, .settings-tab-pill, .settings-page-pill')) {
       this.animUntil = Math.max(this.animUntil, performance.now() + 60)
-    } else if (target.matches('.tip, .tip-bubble, .popover, .inspector-drawer, .session-menu, .cmd-menu')) {
+    } else if (target.matches('.tip, .tip-bubble, .popover, .inspector-drawer, .session-menu, .cmd-menu, .ps-select-menu')) {
       // 提示气泡 / 浮层靠 opacity 过渡显隐，过渡结束后补画一帧，避免玻璃画布停留在隐藏态。
       this.requestFrame()
     }
