@@ -46,6 +46,24 @@ const MAX_IMAGES = 4
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
+// 三栏自由调宽：左侧会话、对话、右侧工作区都按住分隔条连续拖动（不吸档、不跳固定档位）。
+// 只保留保证内容可用的物理下限；上限由当前窗口剩下的空间实时算，窗口变宽后回到用户拖出的宽度。
+const SESSIONS_MIN_WIDTH = 160
+const SESSIONS_DEFAULT_WIDTH = 220
+const SESSIONS_COLLAPSED_WIDTH = 46
+const SESSIONS_MAX_STORED = 1200
+const INSPECTOR_MIN_WIDTH = 240
+const INSPECTOR_DEFAULT_WIDTH = 340
+const INSPECTOR_MAX_STORED = 2400
+const INSPECTOR_RAIL_WIDTH = 52
+const CHAT_MIN_WIDTH = 320
+const CHAT_SPLITTER_WIDTH = 10
+const CHAT_COLUMN_GAP_FALLBACK = 16
+
+function clampWidth(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
 function subStatusLabel(status: string) {
   return status === 'running' ? '进行中'
     : status === 'completed' ? '完成'
@@ -244,7 +262,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   const [chosenModel, setChosenModel] = useState('')
   const [loaded, setLoaded] = useState<string[]>([])
   const [runModel, setRunModel] = useState('')   // 本次执行真正用的那一份（run 帧给的）
-  // 会话列折叠：与左栏一样只有展开/折叠两档，**没有拖拽调宽的边框**。
+  // 会话列：可折叠成窄图标条，也可在展开时按住右侧分隔条连续调宽（宽度记在本地）。
   const [sessionsCollapsed, setSessionsCollapsed] = useState<boolean>(() => {
     try { return localStorage.getItem('perchdock.sessionsCollapsed') === '1' } catch { return false }
   })
@@ -418,12 +436,18 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       return saved === 'workspace' || saved === 'browser' || saved === 'memory' ? saved : 'overview'
     } catch { return 'overview' }
   })
-  // 右栏可拖宽、可折成图标条：把「面板挤掉编辑区」这种抱怨挡在前面（各家被骂最多的就是不能调宽）
+  const [sessionsWidth, setSessionsWidth] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('perchdock.sessionsWidth') ?? 0)
+      return raw >= SESSIONS_MIN_WIDTH && raw <= SESSIONS_MAX_STORED ? raw : SESSIONS_DEFAULT_WIDTH
+    } catch { return SESSIONS_DEFAULT_WIDTH }
+  })
+  // 右栏可拖宽、可折成图标条：不再写死 300..760，拖动时的实际上限由窗口剩余空间实时计算。
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     try {
       const raw = Number(localStorage.getItem('perchdock.inspectorWidth') ?? 0)
-      return raw >= 300 && raw <= 760 ? raw : 340
-    } catch { return 340 }
+      return raw >= INSPECTOR_MIN_WIDTH && raw <= INSPECTOR_MAX_STORED ? raw : INSPECTOR_DEFAULT_WIDTH
+    } catch { return INSPECTOR_DEFAULT_WIDTH }
   })
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('perchdock.inspectorOpen') !== '0' } catch { return true }
@@ -431,11 +455,18 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   // 窄窗（最小 980）放不下右栏时改成抽屉：覆盖在对话区上方，不挤栅格，也不再把入口禁用。
   // drawerOpen 本身不持久化——窗口回到宽屏时它会自动并回右栏。
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const draggingRef = useRef(false)
+  const resizeRef = useRef<{ target: 'sessions' | 'inspector'; startX: number; startWidth: number } | null>(null)
+  const resizeWidthRef = useRef<number | null>(null)
+
+  function persistSessionsWidth(width: number) {
+    try {
+      localStorage.setItem('perchdock.sessionsWidth', String(Math.round(clampWidth(width, SESSIONS_MIN_WIDTH, SESSIONS_MAX_STORED))))
+    } catch { /* 隐私模式忽略 */ }
+  }
 
   function persistInspector(width: number, open: boolean) {
     try {
-      localStorage.setItem('perchdock.inspectorWidth', String(Math.round(width)))
+      localStorage.setItem('perchdock.inspectorWidth', String(Math.round(clampWidth(width, INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_STORED))))
       localStorage.setItem('perchdock.inspectorOpen', open ? '1' : '0')
     } catch { /* 隐私模式忽略 */ }
   }
@@ -725,23 +756,62 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     try { await agentApi.forgetSession(key); await loadMemory() } catch (e) { toast(e instanceof Error ? e.message : '没有删掉') }
   }
 
-  function startDrag(event: React.PointerEvent<HTMLDivElement>) {
-    draggingRef.current = true
+  function startResize(target: 'sessions' | 'inspector', startWidth: number, event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    resizeRef.current = { target, startX: event.clientX, startWidth }
+    resizeWidthRef.current = startWidth
+    // 把当前可视宽度落成新起点：之前因窗口窄被临时压窄的宽度不会在拖出余量时突然跳一下。
+    if (target === 'sessions') setSessionsWidth(startWidth)
+    else setInspectorWidth(startWidth)
+    layoutRef.current?.classList.add('is-resizing')
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  function onDrag(event: React.PointerEvent<HTMLDivElement>) {
-    if (!draggingRef.current) return
-    // 右栏宽度按指针到窗口右边的距离算，最小 300 最大 760：再窄就看不清 diff，再宽会挤掉对话
-    const next = Math.min(760, Math.max(300, window.innerWidth - event.clientX))
+  function moveResize(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = resizeRef.current
+    if (!drag) return
+    if (drag.target === 'sessions') {
+      if (sessionsCollapsed) return
+      const free = docked
+        ? Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+        : Math.max(0, layoutW - layoutGap * 2 - INSPECTOR_RAIL_WIDTH)
+      const other = docked ? effectiveInspectorWidth : 0
+      const max = Math.max(SESSIONS_MIN_WIDTH, free - CHAT_MIN_WIDTH - other)
+      const next = clampWidth(drag.startWidth + event.clientX - drag.startX, SESSIONS_MIN_WIDTH, max)
+      resizeWidthRef.current = next
+      setSessionsWidth(next)
+      return
+    }
+    // 右栏只在并排停靠时出现分隔条：上限是窗口剩余空间扣掉左栏与对话最小宽，不再封顶 760。
+    const free = Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+    const max = Math.max(INSPECTOR_MIN_WIDTH, free - CHAT_MIN_WIDTH - effectiveSessionsWidth)
+    const next = clampWidth(drag.startWidth + drag.startX - event.clientX, INSPECTOR_MIN_WIDTH, max)
+    resizeWidthRef.current = next
     setInspectorWidth(next)
   }
 
-  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
-    if (!draggingRef.current) return
-    draggingRef.current = false
-    event.currentTarget.releasePointerCapture(event.pointerId)
-    persistInspector(inspectorWidth, inspectorOpen)
+  function endResize(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = resizeRef.current
+    if (!drag) return
+    resizeRef.current = null
+    layoutRef.current?.classList.remove('is-resizing')
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+    } catch { /* 指针已释放 */ }
+    const width = resizeWidthRef.current ?? drag.startWidth
+    resizeWidthRef.current = null
+    if (drag.target === 'sessions') persistSessionsWidth(width)
+    else persistInspector(width, inspectorOpen)
+  }
+
+  function resetSessionsWidth() {
+    setSessionsWidth(SESSIONS_DEFAULT_WIDTH)
+    persistSessionsWidth(SESSIONS_DEFAULT_WIDTH)
+  }
+
+  function resetInspectorWidth() {
+    setInspectorWidth(INSPECTOR_DEFAULT_WIDTH)
+    persistInspector(INSPECTOR_DEFAULT_WIDTH, inspectorOpen)
   }
 
   function changeRightView(next: RightView) {
@@ -1415,34 +1485,49 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     setCmdOpen(false)
   }, [cmdMatches])
 
-  // 窗口宽度是右栏能不能出现的唯一依据：以前靠一条 @media + !important 把内联栅格覆盖掉，
-  // 结果折叠态的图标条（由 React 条件渲染）在窄窗根本不进 DOM，右栏既看不见也开不了。
-  // 默认窗口只有 1280 宽，那条断点写的是 1380——等于开箱就砍掉了 4.0 的右栏功能。
-  const [viewportW, setViewportW] = useState<number>(() => (typeof window === 'undefined' ? 1280 : window.innerWidth))
-  const [chromeW, setChromeW] = useState(244)   // 左侧导航栏 + 页面左右留白：实测值，不是猜的
+  // 可用宽度直接量对话页栅格本身：窗口变宽变窄、左侧导航展开/收起都会走 ResizeObserver 立即反映，
+  // 不再靠「窗口宽 - 估算的导航/留白」去猜，也不会和栅格实际列宽对不上。
+  const [layoutW, setLayoutW] = useState<number>(() => {
+    if (typeof window === 'undefined') return 1000
+    return Math.max(0, Math.round(window.innerWidth - 244))
+  })
+  const [layoutGap, setLayoutGap] = useState<number>(CHAT_COLUMN_GAP_FALLBACK)
   useEffect(() => {
+    const layout = layoutRef.current
+    if (!layout) return
     const measure = () => {
-      setViewportW(window.innerWidth)
-      // 胶囊导航的占位列是固定宽度，不随右栏变化，拿内容区左缘算可用宽度不会有反馈回路
-      const main = document.querySelector('.main') as HTMLElement | null
-      setChromeW(Math.round(main ? main.getBoundingClientRect().left : 84))
+      const nextW = Math.round(layout.clientWidth)
+      const gapRaw = parseFloat(getComputedStyle(layout).columnGap)
+      const nextGap = Number.isFinite(gapRaw) && gapRaw > 0 ? gapRaw : CHAT_COLUMN_GAP_FALLBACK
+      setLayoutW(prev => (prev === nextW ? prev : nextW))
+      setLayoutGap(prev => (prev === nextGap ? prev : nextGap))
     }
     measure()
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    observer?.observe(layout)
     window.addEventListener('resize', measure)
     const timer = window.setTimeout(measure, 300)   // 首帧样式还没落定，补量一次
-    return () => { window.removeEventListener('resize', measure); window.clearTimeout(timer) }
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); window.clearTimeout(timer) }
   }, [])
-  // 左栏 220 + 对话至少 420 + 分隔条 10：剩下的才给右栏，最少 240 还能用
-  // 可用宽度要减掉**左侧导航栏与页面留白**，不能拿窗口宽度直接算：
-  // 第一版漏了这一笔（写成 viewportW - 220 - 420 - 10），于是最小宽度 980 下右栏照样占 340，
-  // 对话中栏被挤到 110px 而它需要 142px——输入框和底部说明都被裁掉。
-  // 这是把界面放到真实窗口尺寸（1280 / 980）下量出来的，窄页签看不出。
-  const availableW = Math.max(0, viewportW - chromeW)
-  const roomForInspector = availableW - 220 - 420 - 10
-  const inspectorFits = roomForInspector >= 240
-  // 放不下就用浮层；放得下就并回栅格里的固定右栏，两种形态共用同一份内容。
+
+  // 右栏只有给三栏都留出最低可用宽度时才并排停靠；放不下就改抽屉浮层。
+  // 左栏 / 右栏都可连续拖宽：可视宽度会被当前窗口余量实时夹住，但不改写用户存的偏好（窗口变宽就恢复）。
+  const inspectorFits = layoutW >= SESSIONS_MIN_WIDTH + CHAT_MIN_WIDTH + CHAT_SPLITTER_WIDTH + INSPECTOR_MIN_WIDTH + layoutGap * 3
+  const docked = inspectorOpen && inspectorFits
   const drawerMode = drawerOpen && !inspectorFits
-  const effectiveInspectorWidth = Math.max(240, Math.min(inspectorWidth, Math.max(240, roomForInspector)))
+  const sessionsPref = sessionsCollapsed
+    ? SESSIONS_COLLAPSED_WIDTH
+    : clampWidth(sessionsWidth, SESSIONS_MIN_WIDTH, SESSIONS_MAX_STORED)
+  const inspectorPref = clampWidth(inspectorWidth, INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_STORED)
+  const dockedFree = Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+  const railFree = Math.max(0, layoutW - layoutGap * 2 - INSPECTOR_RAIL_WIDTH)
+  const dockedMaxLeft = Math.max(SESSIONS_MIN_WIDTH, dockedFree - CHAT_MIN_WIDTH - INSPECTOR_MIN_WIDTH)
+  const effectiveSessionsWidth = sessionsCollapsed
+    ? SESSIONS_COLLAPSED_WIDTH
+    : clampWidth(sessionsPref, SESSIONS_MIN_WIDTH, docked ? dockedMaxLeft : Math.max(SESSIONS_MIN_WIDTH, railFree - CHAT_MIN_WIDTH))
+  const effectiveInspectorWidth = docked
+    ? Math.min(inspectorPref, Math.max(INSPECTOR_MIN_WIDTH, dockedFree - CHAT_MIN_WIDTH - effectiveSessionsWidth))
+    : INSPECTOR_RAIL_WIDTH
 
   // 窗口变宽后抽屉自动并回右栏，避免它继续盖着对话区。
   useEffect(() => {
@@ -1494,7 +1579,6 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   // 窄窗抽屉与遮罩：入场 / 退场都走与换页同一条曲线。抽屉要先挂出来才播得了入场，关掉后留到退场播完才卸载；
   // 窗口变宽并回固定右栏时不演退场——否则右栏会跟着淡出，既看不见也没有入口。
-  const docked = inspectorOpen && inspectorFits
   const [drawerShown, setDrawerShown] = useState(false)
   if (drawerMode && !drawerShown) setDrawerShown(true)
   const asDrawer = drawerShown && !docked
@@ -1523,15 +1607,12 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   }, [drawerMode, docked, asDrawer])
 
   const layoutStyle = {
-    gridTemplateColumns: (() => {
-      const left = sessionsCollapsed ? '46px' : '220px'
-      return (inspectorOpen && inspectorFits)
-        ? `${left} minmax(0, 1fr) 10px ${effectiveInspectorWidth}px`
-        : `${left} minmax(0, 1fr) 52px`
-    })(),
+    gridTemplateColumns: docked
+      ? `${effectiveSessionsWidth}px minmax(0, 1fr) ${CHAT_SPLITTER_WIDTH}px ${effectiveInspectorWidth}px`
+      : `${effectiveSessionsWidth}px minmax(0, 1fr) ${INSPECTOR_RAIL_WIDTH}px`,
     // 列数与命名区必须一起换：只写 3 列却留着 splitter/right 两个区，
     // 右栏会被放到隐式第 4 列，窄窗下只剩 40px（实测抽屉被压成 28px）。
-    gridTemplateAreas: (inspectorOpen && inspectorFits)
+    gridTemplateAreas: docked
       ? '"sessions chat splitter right"'
       : '"sessions chat right"',
   } as React.CSSProperties
@@ -1702,6 +1783,23 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
           <button className="btn ghost icon sm" onClick={() => void createSession()} aria-label="新建会话" data-tip="新建会话"><MessageSquarePlus /></button>
         </div>
       </aside>
+
+      {!sessionsCollapsed && (
+        <div
+          className="sessions-splitter"
+          style={{ left: effectiveSessionsWidth }}
+          onPointerDown={event => startResize('sessions', effectiveSessionsWidth, event)}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          onLostPointerCapture={endResize}
+          onDoubleClick={resetSessionsWidth}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖动调整会话栏宽度"
+          data-tip="拖动调整会话栏宽度；双击恢复默认"
+        />
+      )}
 
       <section className="chat-col chat-center chat-panel">
         <div className="chat-head">
@@ -2204,17 +2302,19 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
         </div>
       </section>
 
-      {inspectorOpen && inspectorFits ? (
+      {docked ? (
         <div
           className="chat-splitter"
-          onPointerDown={startDrag}
-          onPointerMove={onDrag}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
+          onPointerDown={event => startResize('inspector', effectiveInspectorWidth, event)}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+          onLostPointerCapture={endResize}
+          onDoubleClick={resetInspectorWidth}
           role="separator"
           aria-orientation="vertical"
           aria-label="拖动调整右栏宽度"
-          data-tip="拖动调整宽度；点右侧按钮可收起"
+          data-tip="拖动调整右栏宽度；双击恢复默认；点右侧按钮可收起"
         />
       ) : null}
 

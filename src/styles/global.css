@@ -603,14 +603,32 @@ a { color: inherit; text-decoration: none; }
 /* 只在会话列折叠/展开的那一下打开栅格过渡；拖右栏时不加这个类，避免跟手延迟。
    整列重排是这里最贵的一笔，时长跟着 --dur-2 走（现为 130ms）；内容仍按原节奏淡出/淡入。 */
 .chat-layout.sessions-moving { transition: grid-template-columns var(--dur-2) var(--ease-out); }
+.chat-layout.is-resizing { cursor: col-resize; user-select: none; }
+.chat-layout.is-resizing .chat-splitter::after, .chat-layout.is-resizing .sessions-splitter::after { background: var(--accent); }
 .chat-layout > .chat-center { grid-area: chat; }
 .chat-layout > .chat-splitter { grid-area: splitter; }
 .chat-layout > .inspector, .chat-layout > .inspector-rail { grid-area: right; }
 .chat-col { min-height: 0; display: flex; flex-direction: column; }
 /* 右栏分隔条与折叠后的图标条：面板不该挤掉对话区，也不该在窄窗直接消失 */
-.chat-splitter { width: 10px; align-self: stretch; cursor: col-resize; border-radius: var(--radius-xs); background: transparent; position: relative; }
+.chat-splitter { width: 10px; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: var(--radius-xs); background: transparent; position: relative; }
+.chat-splitter::before { content: ''; position: absolute; inset: 0 -12px; }
 .chat-splitter::after { content: ''; position: absolute; inset: 38% 4px; border-radius: var(--radius-xs); background: var(--line); }
+.chat-splitter:hover, .chat-splitter:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .chat-splitter:hover::after, .chat-splitter:active::after { background: var(--accent); }
+/* 会话栏右侧的分隔条：落在会话栏与对话栏之间的栅格空隙里，不压住会话列表滚动条。
+   左缘由 ChatPage 按当前会话栏宽度内联定位，按住可连续拖宽（双击恢复默认）。 */
+.sessions-splitter {
+  position: absolute; top: var(--sp-2); bottom: var(--sp-5); z-index: 6; width: 16px;
+  cursor: col-resize; touch-action: none; border-radius: var(--radius-xs); background: transparent;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.sessions-splitter::after {
+  content: ''; position: absolute; top: 38%; bottom: 38%; left: 7px; width: 2px;
+  border-radius: var(--radius-xs); background: var(--line);
+}
+.sessions-splitter:hover, .sessions-splitter:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.sessions-splitter:hover::after, .sessions-splitter:active::after { background: var(--accent); }
+.chat-layout.sessions-moving .sessions-splitter { opacity: 0; pointer-events: none; }
 .inspector-rail { align-items: center; gap: var(--sp-3); padding: var(--sp-4) 0; background: var(--surface); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); }
 .inspector-rail .grow { display: none; }
 /* 窄窗（980 最小宽度）放不下第 4 列时：右栏改为覆盖在对话区上方的抽屉。
@@ -1820,6 +1838,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
   .summary-tile { display: none; }
   .chat-layout { grid-template-columns: 1fr; padding: 0; gap: var(--sp-4); }
   .sessions-panel { display: none; }
+  .sessions-splitter { display: none; }
   .download-row { grid-template-columns: 46px minmax(0,1fr) auto; }
   .download-row .progress-wrap { grid-column: 2 / -1; }
   .download-action { grid-row: 1; grid-column: 3; }
