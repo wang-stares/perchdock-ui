@@ -256,11 +256,7 @@ export function FontLibrary({ value, onChange }: {
       <style>{previewCss}</style>
       <section className="settings-card settings-detail-card font-library-card">
         <div className="settings-detail-lead">
-          <div>
-            <div className="settings-detail-eyebrow">Font library</div>
-            <h2>字体库</h2>
-            <p>界面继续使用 Windows 系统字体；这里选的字体只作用于对话正文与输入框。目录字体按需下载，完整文件落在本机，预览只是很小的子集。</p>
-          </div>
+          <span>界面继续使用 Windows 系统字体；这里选的字体只作用于对话正文与输入框。目录字体按需下载，完整文件落在本机，预览只是很小的子集。</span>
         </div>
 
         <div className="font-builtins">
