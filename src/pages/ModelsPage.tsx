@@ -272,9 +272,6 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
   }
 
   const boundSessions = (name: string) => sessions.filter(session => session.model && sameModel(session.model, name)).length
-  const orphanModels = [...new Set(sessions
-    .filter(session => session.model && !running.some(item => sameModel(item.name, session.model)))
-    .map(session => session.model))]
 
   return (
     <div className="page models-page">
@@ -508,19 +505,6 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
             })}
           </div>
         )}
-
-      {orphanModels.length > 0 && (
-        <div className="first-run-tip" style={{ marginTop: 18 }}>
-          <span className="first-run-icon" aria-hidden><PowerOff size={15} /></span>
-          <div className="first-run-copy">
-            <b>有旧会话绑着已经关掉的模型</b>
-            <span>
-              {orphanModels.join('、')}
-              {' '}那份模型不在了。旧会话不会自动改用别的那一份——在对话页新建一个会话，或把刚才关掉的这份重新启动。
-            </span>
-          </div>
-        </div>
-      )}
 
       {running.length > 0 && (
         <div className="settings-index-note">
