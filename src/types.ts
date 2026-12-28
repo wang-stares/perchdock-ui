@@ -791,6 +791,8 @@ export interface UsageTotals {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  inputChars: number
+  outputChars: number
   toolCalls: number
   durationMs: number
   okTurns: number
@@ -806,6 +808,8 @@ export interface DailyUsage {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  inputChars: number
+  outputChars: number
   toolCalls: number
   durationMs: number
 }
@@ -823,6 +827,8 @@ export interface ModelUsage {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  inputChars: number
+  outputChars: number
   toolCalls: number
   durationMs: number
 }
@@ -834,6 +840,8 @@ export interface KindUsage {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  inputChars: number
+  outputChars: number
   toolCalls: number
   durationMs: number
 }
@@ -850,6 +858,8 @@ export interface RecentUsage {
   promptTokens: number
   completionTokens: number
   totalTokens: number
+  inputChars: number
+  outputChars: number
   toolCalls: number
   rounds: number
   durationMs: number

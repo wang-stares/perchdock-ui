@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BarChart3, Bot, Clock3, Coins, FolderKanban, Layers, MessageSquareText, RefreshCw, Wrench } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, BarChart3, Bot, Clock3, Coins, FolderKanban, Layers, MessageSquareText, RefreshCw, Wrench } from 'lucide-react'
 import { api } from '../api'
 import type { KindUsage, ProjectUsage, RecentUsage, StatsDashboard, StatsRange, UsageTotals } from '../types'
 import { useSlidingPill } from '../motion/slidingPill'
@@ -19,6 +19,8 @@ const EMPTY_TOTALS: UsageTotals = {
   promptTokens: 0,
   completionTokens: 0,
   totalTokens: 0,
+  inputChars: 0,
+  outputChars: 0,
   toolCalls: 0,
   durationMs: 0,
   okTurns: 0,
@@ -79,6 +81,8 @@ function sumProjectTotals(projects: ProjectUsage[]): UsageTotals {
       promptTokens: total.promptTokens + next.promptTokens,
       completionTokens: total.completionTokens + next.completionTokens,
       totalTokens: total.totalTokens + next.totalTokens,
+      inputChars: total.inputChars + next.inputChars,
+      outputChars: total.outputChars + next.outputChars,
       toolCalls: total.toolCalls + next.toolCalls,
       durationMs: total.durationMs + next.durationMs,
       okTurns: total.okTurns + next.okTurns,
@@ -142,6 +146,7 @@ function RecentRow({ item }: { item: RecentUsage }) {
       </div>
       <div className="stats-recent-numbers">
         <span className="stats-recent-tokens">{formatTokens(item.totalTokens)} <small>tokens</small></span>
+        <span>输入 {formatCount(item.inputChars)} 字 · 输出 {formatCount(item.outputChars)} 字</span>
         <span>{item.toolCalls > 0 ? `${item.toolCalls} 次工具` : '无工具'}</span>
         <span>{formatDuration(item.durationMs)}</span>
       </div>
@@ -230,6 +235,7 @@ export function StatsPage() {
       </div>
       <div className="stats-kind-meta">
         <span>{formatTokens(kind.totalTokens)} tokens</span>
+        <span>输入 {formatCount(kind.inputChars)} 字 · 输出 {formatCount(kind.outputChars)} 字</span>
         <span>{kind.toolCalls > 0 ? `${formatCount(kind.toolCalls)} 次工具` : '无工具调用'}</span>
         <span>{formatDuration(kind.durationMs)}</span>
       </div>
@@ -242,7 +248,7 @@ export function StatsPage() {
         <div className="page-head-copy">
           <div className="eyebrow" lang="en">Usage</div>
           <h1 className="page-title">用量统计</h1>
-          <p className="page-sub">把每一次对话与 Agent 执行里的 Token、工具调用和耗时汇总到一处，支持按项目与全局查看。</p>
+          <p className="page-sub">把每一次对话与 Agent 执行里的 Token、字符、工具调用和耗时汇总到一处，支持按项目与全局查看。</p>
         </div>
         <div className="head-actions">
           {data && !error && (
@@ -287,7 +293,7 @@ export function StatsPage() {
         <div className="stats-card stats-state">
           <RefreshCw size={24} className="stats-spin" />
           <h2>正在整理用量记录…</h2>
-          <p>从本机用量账本汇总对话次数、Token、工具调用与累计用时。</p>
+          <p>从本机用量账本汇总对话次数、Token、字符、工具调用与累计用时。</p>
         </div>
       )}
 
@@ -303,9 +309,10 @@ export function StatsPage() {
         <div className="stats-card stats-state stats-empty">
           <span className="stats-empty-mark"><BarChart3 size={26} /></span>
           <h2>还没有用量记录</h2>
-          <p>完成一次对话或 Agent 任务后，这里会自动汇总 Token、工具调用、耗时与对话次数；用量按会话所在的工作区归入对应项目。</p>
+          <p>完成一次对话或 Agent 任务后，这里会自动汇总 Token、字符、工具调用、耗时与对话次数；用量按会话所在的工作区归入对应项目。</p>
           <div className="stats-empty-tags">
             <span><Coins size={13} />输入 / 输出 Token</span>
+            <span><ArrowDownToLine size={13} />输入 / 输出字符</span>
             <span><Wrench size={13} />工具调用次数</span>
             <span><Clock3 size={13} />累计用时</span>
             <span><FolderKanban size={13} />项目级与全局</span>
@@ -358,6 +365,12 @@ export function StatsPage() {
               <MetricCard icon={<Coins size={16} />} label="AI Token 用量"
                 value={formatTokens(data.totals.totalTokens)}
                 sub={`输入 ${formatTokens(data.totals.promptTokens)} · 输出 ${formatTokens(data.totals.completionTokens)}`} />
+              <MetricCard icon={<ArrowDownToLine size={16} />} label="输入字符"
+                value={formatCount(data.totals.inputChars)}
+                sub="用户发送文本 · 不计系统提示与历史" />
+              <MetricCard icon={<ArrowUpFromLine size={16} />} label="输出字符"
+                value={formatCount(data.totals.outputChars)}
+                sub="模型回复正文 · 不含思考与工具" />
               <MetricCard icon={<MessageSquareText size={16} />} label="对话次数"
                 value={formatCount(data.totals.turns)}
                 sub={`${formatCount(data.totals.sessions)} 会话 · ${formatCount(data.totals.chatTurns)} 对话\n${formatCount(data.totals.agentTurns)} 次 Agent 任务`} />
@@ -403,7 +416,7 @@ export function StatsPage() {
                         const heightRatio = day.totalTokens > 0 ? Math.max(0.03, day.totalTokens / chartMax) : 0
                         const showLabel = data.daily.length <= 7 || index === 0 || index === data.daily.length - 1
                           || (data.daily.length <= 14 ? index % 4 === 0 : index % 5 === 0)
-                        const tip = `${day.date}\nToken ${formatCount(day.totalTokens)}（输入 ${formatCount(day.promptTokens)} / 输出 ${formatCount(day.completionTokens)}）\n对话 ${formatCount(day.turns)} 次 · 工具 ${formatCount(day.toolCalls)} 次\n用时 ${formatDuration(day.durationMs)}`
+                        const tip = `${day.date}\nToken ${formatCount(day.totalTokens)}（输入 ${formatCount(day.promptTokens)} / 输出 ${formatCount(day.completionTokens)}）\n字符 输入 ${formatCount(day.inputChars)} / 输出 ${formatCount(day.outputChars)}\n对话 ${formatCount(day.turns)} 次 · 工具 ${formatCount(day.toolCalls)} 次\n用时 ${formatDuration(day.durationMs)}`
                         return (
                           <div className="stats-bar-col" key={day.date} data-tip={tip}>
                             <div className="stats-bar-track">
@@ -465,6 +478,7 @@ export function StatsPage() {
                             <div className="stats-model-meta">
                               <span>{formatCount(model.turns)} 次对话</span>
                               <span>输入 {formatTokens(model.promptTokens)} · 输出 {formatTokens(model.completionTokens)}</span>
+                              <span>输入 {formatCount(model.inputChars)} 字 · 输出 {formatCount(model.outputChars)} 字</span>
                               <span>{formatCount(model.toolCalls)} 次工具</span>
                               <span>{formatDuration(model.durationMs)}</span>
                             </div>
@@ -497,7 +511,7 @@ export function StatsPage() {
       )}
 
       <p className="stats-footnote">
-        统计口径：一次用户请求算一次对话；Token 为推理后端上报的输入与输出之和，未上报时不计入 Token 但保留次数、工具调用与耗时；累计用时为端到端实际耗时。用量账本保存在本机，日志清理不会删除。
+        统计口径：一次用户请求算一次对话；Token 为推理后端上报的输入与输出之和，未上报时不计入 Token 但保留次数、工具调用与耗时；输入字符为用户每轮发送文本的字符数，输出字符为模型最终返回正文的字符数，均不含系统提示、历史上下文、思考过程与工具调用，旧记录无字符数据按 0 计；累计用时为端到端实际耗时。用量账本保存在本机，日志清理不会删除。
       </p>
     </div>
   )

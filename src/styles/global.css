@@ -2974,7 +2974,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .stats-project-row.active .stats-project-tokens { color: var(--accent-text); }
 .stats-projects-foot { margin: 0; font-size: var(--fs-caption); color: var(--text-3); line-height: var(--lh-normal); }
 
-.stats-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
+.stats-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
 .stats-metric { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 136px; }
 .stats-metric-top { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .stats-metric-icon {
