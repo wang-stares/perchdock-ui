@@ -2782,9 +2782,9 @@ function VersionUpdateSettings({ settings, onChange, onOpenReleaseNotes, saveSet
             <div className="setting-name">更新通道</div>
             <div className="setting-desc" id="update-channel-desc">
               {settings.updateChannel === 'beta'
-                ? '测试版：同时检查正式版和测试版，取版本号更高的那个；测试版公告与正式版公告都会显示。'
-                : '正式版：只检查正式版，测试版不会推送；公告只显示正式版，测试版条目不会混进来。'}
-              {' '}切换后立即重新检查。
+                ? '测试版：同时检查正式版和测试版，取版本号更高的那个。'
+                : '正式版：只检查正式版，测试版不会推送。'}
+              {' '}切换后立即重新检查。公告显示范围由当前运行的版本决定：正式版只看正式版公告，测试版显示正式版和测试版全部公告。
             </div>
           </div>
           <div className="segmented" role="group" aria-label="更新通道" aria-describedby="update-channel-desc">
@@ -3178,9 +3178,11 @@ function ReleaseSections({ sections }: { sections: ReleaseNoteSection[] }) {
   )
 }
 
-function UpdateSettings({ channel }: { channel: 'stable' | 'beta' }) {
-  // 正式版只读 stable 数据；测试版才读全量，避免 beta 条目混进正式版公告。
-  const history = channel === 'beta' ? releaseHistory : releaseHistoryStable
+function UpdateSettings() {
+  // 公告范围按当前运行的版本决定，不跟随更新通道开关：
+  // 正式版只读 stable 数据；测试版读全量（正式版 + 测试版），避免 beta 条目混进正式版公告。
+  const runningBeta = APP_VERSION.includes('-')
+  const history = runningBeta ? releaseHistory : releaseHistoryStable
   const current = history.flatMap(group => group.items).find(item => item.version === APP_VERSION)
   const older = history
     .map(group => ({ ...group, items: group.items.filter(item => item.version !== APP_VERSION) }))
@@ -3296,9 +3298,9 @@ function UpdateSettings({ channel }: { channel: 'stable' | 'beta' }) {
       </section>
 
       <div className="settings-callout">
-        {channel === 'beta'
-          ? '测试版通道同时显示正式版和测试版公告；每条测试版保留自己的记录。'
-          : '正式版通道只显示正式版公告；测试版条目不会单独列出，正式版发布时的公告已经收进这一条。'}
+        {runningBeta
+          ? '当前是测试版，同时显示正式版和测试版公告；每条测试版保留自己的记录。'
+          : '当前是正式版，只显示正式版公告；测试版条目不会出现，正式版发布时的公告已经收进这一条。'}
         更新公告随安装包离线发布；是否检查新版本在左栏「更新与公告」里开关，默认启动时检查一次公开仓库的 Release。运行新版本安装包覆盖安装即可；模型、会话与偏好保存在本机数据目录。
       </div>
     </>
@@ -3793,7 +3795,7 @@ export function SettingsPage({ settings, onChange, hardware, guideSignals, onGui
         <>
           {/* 不套额外容器：让卡片成为 .settings-detail-body 的直接子项，沿用统一的卡间距（--sp-5）。 */}
           <h3 className="sr-only" id="settings-release-notes-title" tabIndex={-1}>版本公告</h3>
-          <UpdateSettings channel={settings.updateChannel} />
+          <UpdateSettings />
         </>
       )
       case 'about-guide': return (
