@@ -21,6 +21,26 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
     range: "2026-12-13 — 2026-12-28",
     items: [
       {
+        version: "5.6.0-beta.7",
+        date: "2026-12-28",
+        title: "刷新系统托盘图标缓存",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "刷新系统托盘图标缓存", detail: "Windows 11 会按 exe 路径把托盘图标快照缓存在系统设置 Panel\\NotifyIconSettings 的 IconSnapshot 中，覆盖安装换了 exe 图标后仍可能沿用旧快照。壳层在版本更新后的首次启动会清理本程序自己的 IconSnapshot（保留显示 / 隐藏偏好），让托盘重新登记并生成新图标；标记记录在应用数据目录的 tray-icon-version.txt。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "", detail: "应用 exe、安装器、窗口图标与界面内品牌标在 5.6.0（第5个测试版）已换成浅色白底反色版本；本版只补系统托盘这一处被 Windows 缓存的旧图标。" },
+              { title: "", detail: "发布前已在 Windows 11 上复现：exe 图标与窗口图标都已是新图标，但通知区域仍读取缓存里的旧深色快照；用独立托盘测试程序确认「同路径 + 同 UID 换图标不刷新快照，清掉 IconSnapshot 后重新登记会生成新快照」。Windows 安装版托盘实际显示与 5.6.0（第6个测试版） → 5.6.0（第7个测试版）增量升级请在安装后确认。" },
+            ],
+          },
+        ],
+      },
+      {
         version: "5.6.0-beta.6",
         date: "2026-12-28",
         title: "移除旧会话缺模型提示",
