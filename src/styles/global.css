@@ -398,7 +398,7 @@ a { color: inherit; text-decoration: none; }
 }
 .segmented button:active { transform: scale(.97); }
 .segmented button:hover:not(.active):not(:disabled) { background: var(--surface-hover); }
-.segmented button.active { background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line); }
+.segmented button.active { background: var(--accent-soft); color: var(--accent-text); box-shadow: var(--shadow-sm), inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }
 .segmented button.active svg { color: var(--accent-text); }
 
 .search {
@@ -1167,8 +1167,8 @@ button.strip-chip:hover { background: var(--surface-hover); }
   padding: var(--sp-4) var(--sp-7) var(--sp-2);
 }
 .settings-title { margin: 0; flex: none; align-self: center; font-family: var(--display); font-size: var(--fs-display); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: 0; }
-/* 一级分类是一条浮起的玻璃分段轨：选中项不再用贴底的 2px 强调线，而是与主导航 / 标题栏形态开关同语言的胶囊气泡。
-   气泡由 --pill-* 定位（left / top / width / height，不做 transform），与页面主体、玻璃折射保持同一套几何。 */
+/* 一级分类是一条浮起的胶囊分段轨：选中项不再用贴底的 2px 强调线，而是与主导航 / 标题栏形态开关同语言的胶囊气泡。
+   气泡由 --pill-* 定位（left / top / width / height，不做 transform），底色跟随强调色。 */
 .settings-tabs {
   position: relative;
   order: 3; flex: 1 0 100%; min-width: 0;
@@ -1177,7 +1177,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
   border-radius: var(--radius);
   background: var(--surface-soft);
   box-shadow: inset 0 0 0 1px var(--line);
-  touch-action: none;
+  touch-action: none; user-select: none;
 }
 .settings-tab {
   position: relative; z-index: 1; flex: 1 0 auto;
@@ -1204,7 +1204,7 @@ button.strip-chip:hover { background: var(--surface-hover); }
   border-radius: var(--radius-sm);
   pointer-events: none; opacity: 0;
 }
-.settings-tab-pill { background: var(--surface-raised); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line); }
+.settings-tab-pill { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }
 .settings-page-pill { background: var(--accent-soft); }
 .settings-tabs.is-ready .settings-tab-pill,
 .settings-page-nav.is-ready .settings-page-pill {
@@ -2896,6 +2896,30 @@ button.strip-chip:hover { background: var(--surface-hover); }
    柱状图、占比条都只改 transform（scaleY / scaleX），不触发布局动画，遵守硬规则 5。 */
 .stats-updated { font-size: var(--fs-meta); color: var(--text-3); white-space: nowrap; }
 .stats-toolbar { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+/* 时间范围分段：选中气泡与设置页签同款，跟随强调色并可按住拖动切换。 */
+.stats-range { position: relative; touch-action: none; user-select: none; }
+.stats-range-pill {
+  position: absolute; left: var(--pill-x, 0px); top: var(--pill-y, 0px);
+  width: var(--pill-w, 0px); height: var(--pill-h, 0px);
+  border-radius: var(--radius-sm); background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+  pointer-events: none; opacity: 0;
+}
+.stats-range.is-ready .stats-range-pill {
+  opacity: 1;
+  transition:
+    left var(--dur-4) var(--ease-spring), top var(--dur-4) var(--ease-spring),
+    width var(--dur-3) var(--ease-out), height var(--dur-3) var(--ease-out);
+}
+.stats-range.is-dragging .stats-range-pill { transition: none; }
+[data-motion="off"] .stats-range.is-ready .stats-range-pill { transition: none; }
+.stats-range button { position: relative; z-index: 1; touch-action: none; background: transparent; box-shadow: none; }
+.stats-range button.active { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }
+.stats-range.is-ready button.active { background: transparent; box-shadow: none; }
+.stats-range button.is-drop { color: var(--accent-text); }
+.stats-range.is-dragging { cursor: grabbing; }
+.stats-range.is-dragging button { cursor: grabbing; }
+.stats-range.is-dragging button:active { transform: none; }
 .stats-scope-line { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-left: auto; min-width: 0; }
 .stats-scope-chip {
   height: 30px; padding: 0 var(--sp-4); border-radius: var(--radius-pill);

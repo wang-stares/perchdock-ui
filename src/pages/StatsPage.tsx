@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BarChart3, Bot, Clock3, Coins, FolderKanban, Layers, MessageSquareText, RefreshCw, Wrench } from 'lucide-react'
 import { api } from '../api'
 import type { KindUsage, ProjectUsage, RecentUsage, StatsDashboard, StatsRange, UsageTotals } from '../types'
+import { useSlidingPill } from '../motion/slidingPill'
 
 const RANGE_OPTIONS: { value: StatsRange; label: string }[] = [
   { value: 'today', label: '今日' },
@@ -152,6 +153,8 @@ function RecentRow({ item }: { item: RecentUsage }) {
 /** 统计页：把对话 / Agent 执行写入的用量账本汇总成全局与项目两个视角。 */
 export function StatsPage() {
   const [range, setRange] = useState<StatsRange>('all')
+  const rangeKeys = useMemo(() => RANGE_OPTIONS.map(option => option.value), [])
+  const rangePill = useSlidingPill(range, setRange, rangeKeys)
   const [project, setProject] = useState('all')
   const [data, setData] = useState<StatsDashboard | null>(null)
   const [loading, setLoading] = useState(true)
@@ -253,11 +256,16 @@ export function StatsPage() {
       </div>
 
       <div className="stats-toolbar">
-        <div className="segmented stats-range" role="group" aria-label="统计时间范围">
+        <div
+          className={`segmented stats-range${rangePill.ready ? ' is-ready' : ''}${rangePill.dragging ? ' is-dragging' : ''}`}
+          role="group" aria-label="统计时间范围"
+          ref={rangePill.containerRef} {...rangePill.handlers}
+        >
+          <span className="stats-range-pill" style={rangePill.pillStyle} aria-hidden />
           {RANGE_OPTIONS.map(option => (
-            <button key={option.value} type="button" aria-pressed={range === option.value}
-              className={range === option.value ? 'active' : ''}
-              onClick={() => setRange(option.value)}>
+            <button key={option.value} type="button" data-pill-key={option.value} aria-pressed={range === option.value}
+              className={`${range === option.value ? 'active' : ''}${rangePill.dropKey === option.value ? ' is-drop' : ''}`.trim()}
+              onClick={() => rangePill.consumeClick(() => setRange(option.value))}>
               {option.label}
             </button>
           ))}
