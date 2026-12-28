@@ -57,7 +57,7 @@ const INSPECTOR_DEFAULT_WIDTH = 340
 const INSPECTOR_MAX_STORED = 2400
 const INSPECTOR_RAIL_WIDTH = 52
 const CHAT_MIN_WIDTH = 320
-const CHAT_SPLITTER_WIDTH = 10
+const CHAT_SPLITTER_WIDTH = 10 // 分隔条自身宽度；它现在浮在 16px 栅格空隙里，不再单独占一列
 const CHAT_COLUMN_GAP_FALLBACK = 16
 
 function clampWidth(value: number, min: number, max: number) {
@@ -780,7 +780,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     if (drag.target === 'sessions') {
       if (sessionsCollapsed) return
       const free = docked
-        ? Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+        ? Math.max(0, layoutW - layoutGap * 2)
         : Math.max(0, layoutW - layoutGap * 2 - INSPECTOR_RAIL_WIDTH)
       const other = docked ? effectiveInspectorWidth : 0
       const max = Math.max(SESSIONS_MIN_WIDTH, free - CHAT_MIN_WIDTH - other)
@@ -790,7 +790,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       return
     }
     // 右栏只在并排停靠时出现分隔条：上限是窗口剩余空间扣掉左栏与对话最小宽，不再封顶 760。
-    const free = Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+    const free = Math.max(0, layoutW - layoutGap * 2)
     const max = Math.max(INSPECTOR_MIN_WIDTH, free - CHAT_MIN_WIDTH - effectiveSessionsWidth)
     const next = clampWidth(drag.startWidth + drag.startX - event.clientX, INSPECTOR_MIN_WIDTH, max)
     resizeWidthRef.current = next
@@ -1520,14 +1520,14 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   // 右栏只有给三栏都留出最低可用宽度时才并排停靠；放不下就改抽屉浮层。
   // 左栏 / 右栏都可连续拖宽：可视宽度会被当前窗口余量实时夹住，但不改写用户存的偏好（窗口变宽就恢复）。
-  const inspectorFits = layoutW >= SESSIONS_MIN_WIDTH + CHAT_MIN_WIDTH + CHAT_SPLITTER_WIDTH + INSPECTOR_MIN_WIDTH + layoutGap * 3
+  const inspectorFits = layoutW >= SESSIONS_MIN_WIDTH + CHAT_MIN_WIDTH + INSPECTOR_MIN_WIDTH + layoutGap * 2
   const docked = inspectorOpen && inspectorFits
   const drawerMode = drawerOpen && !inspectorFits
   const sessionsPref = sessionsCollapsed
     ? SESSIONS_COLLAPSED_WIDTH
     : clampWidth(sessionsWidth, SESSIONS_MIN_WIDTH, SESSIONS_MAX_STORED)
   const inspectorPref = clampWidth(inspectorWidth, INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_STORED)
-  const dockedFree = Math.max(0, layoutW - layoutGap * 3 - CHAT_SPLITTER_WIDTH)
+  const dockedFree = Math.max(0, layoutW - layoutGap * 2)
   const railFree = Math.max(0, layoutW - layoutGap * 2 - INSPECTOR_RAIL_WIDTH)
   const dockedMaxLeft = Math.max(SESSIONS_MIN_WIDTH, dockedFree - CHAT_MIN_WIDTH - INSPECTOR_MIN_WIDTH)
   const effectiveSessionsWidth = sessionsCollapsed
@@ -1615,14 +1615,10 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
   }, [drawerMode, docked, asDrawer])
 
   const layoutStyle = {
-    gridTemplateColumns: docked
-      ? `${effectiveSessionsWidth}px minmax(0, 1fr) ${CHAT_SPLITTER_WIDTH}px ${effectiveInspectorWidth}px`
-      : `${effectiveSessionsWidth}px minmax(0, 1fr) ${INSPECTOR_RAIL_WIDTH}px`,
-    // 列数与命名区必须一起换：只写 3 列却留着 splitter/right 两个区，
-    // 右栏会被放到隐式第 4 列，窄窗下只剩 40px（实测抽屉被压成 28px）。
-    gridTemplateAreas: docked
-      ? '"sessions chat splitter right"'
-      : '"sessions chat right"',
+    // 分隔条不再单独占一列：它浮在对话栏与右栏之间的 16px 空隙里，
+    // 否则 16 + 10 + 16 会把两栏之间撑出 42px 的宽缝。列数与命名区始终是 3 列。
+    gridTemplateColumns: `${effectiveSessionsWidth}px minmax(0, 1fr) ${docked ? effectiveInspectorWidth : INSPECTOR_RAIL_WIDTH}px`,
+    gridTemplateAreas: '"sessions chat right"',
   } as React.CSSProperties
 
   function renderMessage(message: UiMessage, index: number) {
@@ -2313,6 +2309,7 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
       {docked ? (
         <div
           className="chat-splitter"
+          style={{ right: effectiveInspectorWidth + Math.max(0, (layoutGap - CHAT_SPLITTER_WIDTH) / 2) }}
           onPointerDown={event => startResize('inspector', effectiveInspectorWidth, event)}
           onPointerMove={moveResize}
           onPointerUp={endResize}

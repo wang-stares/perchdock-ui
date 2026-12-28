@@ -592,9 +592,8 @@ a { color: inherit; text-decoration: none; }
   font-family: var(--chat-font, var(--font));
   display: grid; grid-template-columns: 220px minmax(0, 1fr) 272px;
   /* 命名区：任何一栏被隐藏（窄屏收起会话列表、或右栏换成折叠图标条）都不会让后面的列整体错位。
-     原先只靠 grid-template-columns 按位置排：会话列 display:none 之后，对话列拿到 220px 轨道、
-     右栏拿到分隔条的 10px，整页看起来像坏了。第 16 轮量到过。 */
-  grid-template-areas: "sessions chat splitter right";
+     分隔条改为绝对定位浮在两栏之间的 16px 空隙里，栅格始终只有会话 / 对话 / 右栏三列。 */
+  grid-template-areas: "sessions chat right";
   gap: var(--sp-5); height: 100%; padding: var(--sp-2) 0 var(--sp-5); min-height: 0;
   /* 窄窗右栏改成抽屉后要相对这块区域定位，不再挤栅格。 */
   position: relative;
@@ -606,14 +605,14 @@ a { color: inherit; text-decoration: none; }
 .chat-layout.is-resizing { cursor: col-resize; user-select: none; }
 .chat-layout.is-resizing .chat-splitter::after, .chat-layout.is-resizing .sessions-splitter::after { background: var(--accent); }
 .chat-layout > .chat-center { grid-area: chat; }
-.chat-layout > .chat-splitter { grid-area: splitter; }
 .chat-layout > .inspector, .chat-layout > .inspector-rail { grid-area: right; }
 .chat-col { min-height: 0; display: flex; flex-direction: column; }
 /* 右栏分隔条与折叠后的图标条：面板不该挤掉对话区，也不该在窄窗直接消失 */
-.chat-splitter { width: 10px; align-self: stretch; cursor: col-resize; touch-action: none; border-radius: var(--radius-xs); background: transparent; position: relative; }
+.chat-splitter { position: absolute; top: var(--sp-2); bottom: var(--sp-5); z-index: 6; width: 10px; cursor: col-resize; touch-action: none; border-radius: var(--radius-xs); background: transparent; }
+/* 悬停 / 拖动只点亮 2px 细线，不铺整条浅色底板：10px 命中区在 2K/4K 缩放下会变成一条显眼的宽色带。 */
 .chat-splitter::before { content: ''; position: absolute; inset: 0 -12px; }
 .chat-splitter::after { content: ''; position: absolute; inset: 38% 4px; border-radius: var(--radius-xs); background: var(--line); }
-.chat-splitter:hover, .chat-splitter:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chat-splitter:hover, .chat-splitter:active { background: transparent; }
 .chat-splitter:hover::after, .chat-splitter:active::after { background: var(--accent); }
 /* 会话栏右侧的分隔条：落在会话栏与对话栏之间的栅格空隙里，不压住会话列表滚动条。
    左缘由 ChatPage 按当前会话栏宽度内联定位，按住可连续拖宽（双击恢复默认）。 */
@@ -626,7 +625,7 @@ a { color: inherit; text-decoration: none; }
   content: ''; position: absolute; top: 38%; bottom: 38%; left: 7px; width: 2px;
   border-radius: var(--radius-xs); background: var(--line);
 }
-.sessions-splitter:hover, .sessions-splitter:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.sessions-splitter:hover, .sessions-splitter:active { background: transparent; }
 .sessions-splitter:hover::after, .sessions-splitter:active::after { background: var(--accent); }
 .chat-layout.sessions-moving .sessions-splitter { opacity: 0; pointer-events: none; }
 .inspector-rail { align-items: center; gap: var(--sp-3); padding: var(--sp-4) 0; background: var(--surface); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); }
