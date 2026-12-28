@@ -18,8 +18,28 @@ export const releaseHistory: ReleaseHistoryGroup[] = [
   {
     major: "5",
     label: "v5.x",
-    range: "2026-12-13 — 2026-12-28",
+    range: "2026-12-13 — 2026-12-29",
     items: [
+      {
+        version: "5.6.0-beta.8",
+        date: "2026-12-29",
+        title: "刷新任务栏图标缓存",
+        sections: [
+          {
+            title: "变更",
+            items: [
+              { title: "刷新任务栏图标缓存", detail: "Windows 11 资源管理器会在内存里缓存底部任务栏按钮的图标；即使新 exe 已带浅色新图标启动，任务栏仍可能沿用旧深色图标（ie4uinit -show 与 SHChangeNotify 都刷不掉）。壳层在每次主窗口显示约 0.8 秒后，从当前 exe 重新提取大 / 小图标并同时发送 WM_SETICON 重设 ICON_BIG 与 ICON_SMALL，强制任务栏按钮重画新图标。" },
+            ],
+          },
+          {
+            title: "说明",
+            items: [
+              { title: "", detail: "5.6.0（第5个测试版）已替换 exe 与窗口图标，5.6.0（第7个测试版）修复的是通知区域（托盘）快照缓存；本版补的是底部任务栏按钮的 Explorer 图标缓存。" },
+              { title: "", detail: "发布前已在 Windows 11 上用独立 WinForms 测试程序复现：同路径 exe 换图标后新进程任务栏仍显示旧图标；只重设小图标或只重设大图标都无效，同时重设大 / 小图标后任务栏立即重画新图标。实际更新后请确认底部任务栏显示白色浅色图标。" },
+            ],
+          },
+        ],
+      },
       {
         version: "5.6.0-beta.7",
         date: "2026-12-28",
