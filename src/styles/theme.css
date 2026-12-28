@@ -123,12 +123,13 @@
   --hl-deletion: #b42318;
   --hl-addition: #0d7a45;
 
-  /* ── 圆角五档：xs 内嵌元素 / sm 控件 / 卡片 / lg 浮层 / pill 胶囊。组件只引这五个，不写 px ──
+  /* ── 圆角令牌：xs 内嵌细节 / 主圆角（sm、radius、lg 同值统一）/ pill 真胶囊、开关、徽标。
+     板块、卡片、按钮、输入框、标签页与浮层共用主圆角，配合设置一起变化；组件只引令牌，不写 px。
      三档版式各有一张整数表（见 L5），这里给标准档。 */
   --radius-xs: 6px;
-  --radius-sm: 10px;
+  --radius-sm: 14px;
   --radius: 14px;
-  --radius-lg: 20px;
+  --radius-lg: 14px;
   --radius-pill: 999px;
 
   /* ── 字阶：七级，组件只引令牌 ──
@@ -434,15 +435,15 @@
    这里逐档给整数，组件仍然只引令牌，不写 px。 */
 :where([data-radius="sharp"]) {
   --radius-xs: 3px;
-  --radius-sm: 5px;
+  --radius-sm: 7px;
   --radius: 7px;
-  --radius-lg: 9px;
+  --radius-lg: 7px;
 }
 :where([data-radius="round"]) {
   --radius-xs: 8px;
-  --radius-sm: 14px;
+  --radius-sm: 20px;
   --radius: 20px;
-  --radius-lg: 28px;
+  --radius-lg: 20px;
 }
 :where([data-font="small"]) {
   --fs-caption: 10px;

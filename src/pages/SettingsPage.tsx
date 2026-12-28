@@ -630,7 +630,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">圆角</div>
-            <div className="setting-desc">直角更利落，标准是默认观感，圆润更柔和；只缩放四档圆角，胶囊、圆形色块与进度条不变。</div>
+            <div className="setting-desc">直角更利落，标准是默认观感，圆润更柔和；板块、卡片、按钮、输入框、导航与浮层统一跟随设置，仅圆形色块、开关和进度条保持固定。</div>
           </div>
           <div className="segmented" role="group" aria-label="圆角">
             <button aria-pressed={settings.cornerRadius === 'sharp'} type="button" className={settings.cornerRadius === 'sharp' ? 'active' : ''} onClick={() => onChange({ cornerRadius: 'sharp' })}>直角</button>

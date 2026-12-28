@@ -161,9 +161,9 @@
 :where([data-skin="glass"]) .capsule {
   background: var(--glass-sheet-rail);
   box-shadow: var(--glass-rail), var(--glass-rim);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
 }
-:where([data-skin="glass"]) .capsule.is-open { border-radius: var(--radius-lg); }
+:where([data-skin="glass"]) .capsule.is-open { border-radius: var(--radius); }
 /* 选中项在玻璃皮肤下是一只凸起的玻璃气泡：比导航项四周各放大 6px，接近填满胶囊宽度。
    位移仍由 --nav-index 驱动，靠 top 的负偏移与加高后的高度把中心对准导航项；
    胶囊展开时同一套规则自然拉成横向胶囊透镜。 */
@@ -194,10 +194,10 @@
   box-shadow: var(--shadow-md), var(--glass-rim);
   border-radius: var(--radius-lg);
 }
-:where([data-skin="glass"]) .toast { border-radius: var(--radius-pill); }
-/* 会话行菜单是窄浮层：别套浮层通用的 20px 大圆角，跟 4px 内边距 + 行圆角同心收成「内圆角 + 内边距」。
-   悬停也改成半透明着色，不再用一块近实心的底盖住玻璃画布。 */
-:where([data-skin="glass"]) :is(.session-menu, .ps-select-menu) { border-radius: calc(var(--radius-xs) + var(--sp-2)); }
+:where([data-skin="glass"]) .toast { border-radius: var(--radius-sm); }
+/* 会话行菜单与下拉菜单也使用统一主圆角，与其它浮层保持一致。
+   悬停改成半透明着色，不再用一块近实心的底盖住玻璃画布。 */
+:where([data-skin="glass"]) :is(.session-menu, .ps-select-menu) { border-radius: var(--radius); }
 :where([data-skin="glass"]) .ps-select-option.is-active { background: color-mix(in srgb, var(--text) 7%, transparent); }
 :where([data-skin="glass"]) .ps-select-option.is-selected.is-active { background: var(--accent-soft); }
 :where([data-skin="glass"]) .session-menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
@@ -209,25 +209,25 @@
   box-shadow: var(--shadow-md), var(--glass-rim);
 }
 
-/* ── 圆角过渡：整体抬一档，浮层再抬一档 ───────────────────────────────
+/* ── 圆角过渡：主圆角整体抬一档，浮层与板块、按钮共用同一值 ─────────────
    不用 calc 缩放（会出半像素），直接给整数。 */
 :where([data-skin="glass"]) {
   --radius-xs: 8px;
-  --radius-sm: 14px;
+  --radius-sm: 20px;
   --radius: 20px;
-  --radius-lg: 28px;
+  --radius-lg: 20px;
 }
 :where([data-skin="glass"][data-radius="sharp"]) {
   --radius-xs: 5px;
-  --radius-sm: 8px;
+  --radius-sm: 12px;
   --radius: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 12px;
 }
 :where([data-skin="glass"][data-radius="round"]) {
   --radius-xs: 10px;
-  --radius-sm: 18px;
-  --radius: 26px;
-  --radius-lg: 36px;
+  --radius-sm: 28px;
+  --radius: 28px;
+  --radius-lg: 28px;
 }
 
 /* ── 连续圆角（G2） ─────────────────────────────────────────────────
