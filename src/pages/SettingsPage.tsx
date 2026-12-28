@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import {
   AlertCircle, ArrowRight, Bell, Check, ChevronDown, ChevronRight, Clock, Copy, Download,
   ExternalLink, FileText, FolderOpen, Gauge, Keyboard, Layers, Megaphone,
-  Monitor, Moon, Palette, RefreshCw, RotateCcw, Search, SlidersHorizontal, Sparkles,
+  Monitor, Moon, Palette, RefreshCw, RotateCcw, Search, SlidersHorizontal,
   Sun, Trash2, Upload, Waves, X,
 } from 'lucide-react'
 import { api, agentApi, getRuntimeVersion } from '../api'
@@ -375,7 +375,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
                     }}
                   >
                     <span
-                      className={`theme-preset-shot${preset.patch.skin === 'glass' ? ' is-glass' : ''}`}
+                      className="theme-preset-shot"
                       style={{ '--tp-canvas': solids.canvas, '--tp-rail': solids.rail, '--tp-surface': solids.surface, '--tp-accent': preset.patch.accent } as CSSProperties}
                       aria-hidden
                     >
@@ -433,17 +433,6 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
             <button aria-pressed={settings.theme === 'light'} type="button" className={settings.theme === 'light' ? 'active' : ''} onClick={() => onChange({ theme: 'light' })}><Sun size={12} /> 浅色</button>
             <button aria-pressed={settings.theme === 'dark'} type="button" className={settings.theme === 'dark' ? 'active' : ''} onClick={() => onChange({ theme: 'dark' })}><Moon size={12} /> 深色</button>
             <button aria-pressed={settings.theme === 'scheduled'} type="button" className={settings.theme === 'scheduled' ? 'active' : ''} onClick={() => onChange({ theme: 'scheduled' })}><Clock size={12} /> 定时</button>
-          </div>
-        </div>
-
-        <div className="setting-row" id="setting-skin">
-          <div className="setting-copy">
-            <div className="setting-name">视觉皮肤</div>
-            <div className="setting-desc">墨色是默认语言：卡片近实心、层级靠描边。液态玻璃把面板画成白色通透玻璃：边缘带透镜折射与彩虹色散，贴轮廓一圈镜面亮边，导航选中项是一颗凸起的透镜气泡，圆角也更连续。皮肤与材质、色板、明暗都正交，可以任意叠加；玻璃要透出壁纸纹理，建议配亚克力或模糊。</div>
-          </div>
-          <div className="segmented" role="group" aria-label="视觉皮肤">
-            <button aria-pressed={settings.skin === 'ink'} type="button" className={settings.skin === 'ink' ? 'active' : ''} onClick={() => onChange({ skin: 'ink' })}><Palette size={12} /> 墨色</button>
-            <button aria-pressed={settings.skin === 'glass'} type="button" className={settings.skin === 'glass' ? 'active' : ''} onClick={() => onChange({ skin: 'glass' })}><Sparkles size={12} /> 液态玻璃</button>
           </div>
         </div>
 
@@ -3320,7 +3309,6 @@ type SearchEntry = {
 const searchIndex: SearchEntry[] = [
   { page: 'appearance', title: '主题预设', keywords: '外观 主题 预设 导入 导出 JSON 备份', targetId: 'settings-block-appearance-theme' },
   { page: 'appearance', title: '主题与深浅色', keywords: '浅色 深色 跟随系统 定时 日落 时间', targetId: 'setting-theme' },
-  { page: 'appearance', title: '视觉皮肤 / 液态玻璃', keywords: '皮肤 墨色 液态玻璃 毛玻璃 模糊 半透明 折射 色散 透镜 气泡 光影 圆角', targetId: 'setting-skin' },
   { page: 'appearance', title: '界面色板与自定义颜色', keywords: '色板 配色 底色 中性 暖砂 冷雾 青瓷 暮紫 种子色 浓度 HEX', targetId: 'settings-block-appearance-palette' },
   { page: 'appearance', title: '窗口材质与通透度', keywords: '云母 亚克力 模糊 纯色 透明 壁纸 深度', targetId: 'settings-block-appearance-window' },
   { page: 'appearance', title: '圆角、密度与界面字号', keywords: '圆角 直角 圆润 紧凑 标准 宽松 字号 缩放', targetId: 'settings-block-appearance-window' },

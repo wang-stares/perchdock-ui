@@ -2,13 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /**
- * 全局玻璃气泡层：把原生 `title` 换成项目自己的气泡。
+ * 全局气泡层：把原生 `title` 换成项目自己的气泡。
  *
  * 为什么不逐处插 `<span class="tip">`：63 处调用点，元素结构各不相同（按钮、span、img、p），
  * 还得给每个父元素补 `position: relative`，改面太大。这里用事件委托——元素上只挂 `data-tip`，
  * 气泡只有一个，挂在 body 上按需出现，位置在视口里算，贴边会自动翻转。
- *
- * 气泡是真实元素，着色器玻璃层能往里塞画布（`GLASS_SELECTOR` 里的 `.tip-bubble`）。
  */
 
 const SHOW_DELAY = 280

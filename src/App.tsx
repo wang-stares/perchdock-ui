@@ -19,10 +19,9 @@ import { SettingsPage } from './pages/SettingsPage'
 import { pageKeys, type AgentProfileId, type AppSettings, type ChatModels, type DownloadJob, type HardwareProfile, type PageKey, type SettingsSaveStatus, type UpdateCheck } from './types'
 import { tintSolids } from './theme/tint'
 import { onAccent, accentInk } from './theme/accent'
-import { startGlass, stopGlass } from './glass'
 import { TipLayer } from './components/TipLayer'
 
-const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', skin: 'ink', tint: 'ink', tintSeed: '#8a7fb0', tintStrength: 40, material: 'acrylic', materialDepth: 50, cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#2e6bff', accentDark: '#4d86ff', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, browserHeadless: false, browserSearchEngine: 'google', browserProxy: '', closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', modelWeightMode: 'auto', modelPreference: 'balanced', modelPreferredQuant: 'Q4_K_M', modelFitContext: 8192, modelAllowCpuOffload: true, modelKvCacheType: 'f16', modelFlashAttention: true, modelUseMeasuredPerformance: true, modelMinDecodeTokensPerSecond: 0, modelCatalogGrouping: 'merged', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
+const defaultSettings: AppSettings = { theme: 'system', themeLightAt: '07:00', themeDarkAt: '19:00', tint: 'ink', tintSeed: '#8a7fb0', tintStrength: 40, material: 'acrylic', materialDepth: 50, cornerRadius: 'standard', density: 'standard', uiFontSize: 'standard', contrast: 'standard', codeTheme: 'follow', focusBoost: false, largeTargets: false, relaxedText: false, announceChanges: false, skipLink: false, accent: '#2e6bff', accentDark: '#4d86ff', accentSplit: false, backend: 'auto', autoCheckUpdate: true, autoDownloadUpdate: true, autoInstallOnQuit: true, updateChannel: 'stable', deltaUpdate: true, agentNetwork: false, browserHeadless: false, browserSearchEngine: 'google', browserProxy: '', closeToTray: true, downloadConcurrency: 1, downloadLimitKbps: 0, downloadMaxGb: 0, notifyDownloadComplete: true, inferenceContext: 0, inferenceGpuLayers: -1, inferenceThreads: 0, motion: true, pageTransition: 'oneshot', modelWeightMode: 'auto', modelPreference: 'balanced', modelPreferredQuant: 'Q4_K_M', modelFitContext: 8192, modelAllowCpuOffload: true, modelKvCacheType: 'f16', modelFlashAttention: true, modelUseMeasuredPerformance: true, modelMinDecodeTokensPerSecond: 0, modelCatalogGrouping: 'merged', startupSplash: 'full', startupPage: 'library', chatSendKey: 'enter', chatFontSize: 'standard', chatFont: 'system', chatWrapLong: true, chatWorkDisplay: 'normal', defaultAgentMode: 'last', diagnosticLogEnabled: false, diagnosticLogMode: 'days', diagnosticLogDays: 7, diagnosticLogSizeMb: 100 }
 
 // 自动检查：启动后先查一次，之后每 6 小时一次；窗口重新获得焦点时最多每 30 分钟补查一次。
 // 定时检查走 force=true 绕开 24 小时落盘缓存，但仍带 ETag，仓库没变时 GitHub 回 304 不耗配额。
@@ -548,8 +547,6 @@ export function App() {
   useLayoutEffect(() => {
     const root = document.documentElement
     root.dataset.theme = resolvedTheme
-    // 皮肤与材质、色板、明暗正交：它只换「界面长什么样」，不改任何一档的取值。
-    root.dataset.skin = settings.skin
     const solids = tintSolids(resolvedTheme, settings.tint, settings.tintSeed, settings.tintStrength)
     // 深浅分套打开时，深色主题换用另一套强调色；关闭时两套都用 settings.accent。
     const accent = resolvedTheme === 'dark' && settings.accentSplit ? settings.accentDark : settings.accent
@@ -600,19 +597,11 @@ export function App() {
     root.style.setProperty('--rail-solid', solids.rail)
     root.style.setProperty('--surface-solid', solids.surface)
   }, [
-    settings.skin, settings.accent, settings.accentDark, settings.accentSplit, settings.contrast, settings.material, settings.materialDepth,
+    settings.accent, settings.accentDark, settings.accentSplit, settings.contrast, settings.material, settings.materialDepth,
     settings.cornerRadius, settings.density, settings.uiFontSize,
     settings.tint, settings.tintSeed, settings.tintStrength, settings.codeTheme, resolvedTheme,
     settings.focusBoost, settings.largeTargets, settings.relaxedText,
   ])
-
-  // 玻璃皮肤：着色器玻璃层按壁纸实时算折射与边光；墨色皮肤下整层停掉。
-  // WebGL2 不可用或读不到壁纸时它自己保持 `data-glass="css"`，界面退回纯 CSS 玻璃。
-  useEffect(() => {
-    if (settings.skin !== 'glass') { stopGlass(); return }
-    startGlass()
-    return () => stopGlass()
-  }, [settings.skin])
 
   // 窗口材质只在材质、主题、通透度或色板真正变化时通知原生层，并且延后 260ms：
   // 色板拖动是高频操作，逐帧 invoke 会把整个窗口材质重设一遍，取色后明显卡一两秒。
@@ -621,12 +610,12 @@ export function App() {
     const timer = window.setTimeout(() => {
       void import('@tauri-apps/api/core')
         .then(({ invoke }) => invoke('set_material', {
-          material: settings.material, theme: resolvedTheme, depth: settings.materialDepth, tint, skin: settings.skin,
+          material: settings.material, theme: resolvedTheme, depth: settings.materialDepth, tint,
         }))
         .catch(() => { /* browser preview */ })
     }, 260)
     return () => window.clearTimeout(timer)
-  }, [settings.skin, settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme])
+  }, [settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme])
 
   // 对话阅读区字体：界面保持系统字体，只有 chat-layout 用 --chat-font。
   // 目录字体和上传字体都先取成本地 Blob，再用 FontFace 注册，避免 token 进入 CSS。

@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────
  * 组件样式表：只读令牌，不重新定义根级令牌。
  *
- * 颜色、字阶、圆角、间距、曲线、时长、材质 alpha、对比度、代码块配色与皮肤令牌
+ * 颜色、字阶、圆角、间距、曲线、时长、材质 alpha、对比度与代码块配色
  * 全部在 theme.css，按固定层序声明；这里从 `* { box-sizing }` 开始写组件。
  * 需要覆盖某个令牌时写普通选择器即可——它的特异性天然高过 theme.css 的 `:where()` 层。
  *
@@ -69,7 +69,7 @@ a { color: inherit; text-decoration: none; }
 /* ── window canvas ───────────────────────────────────────────────── */
 /* 画布全幅铺开：页面不再套一层卡片，材质（云母 / 亚克力 / 模糊）直接成为背景。
    WebView2 的 backdrop-filter 会在透明窗口里二次合成，反而把云母压成一块纯色——
-   所以墨色皮肤下**任何**元素都不挂 backdrop-filter；只有液态玻璃皮肤（glass.css）才开。 */
+   所以**任何**元素都不挂 backdrop-filter。 */
 .app {
   position: relative;
   height: 100%;
@@ -1516,7 +1516,6 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .theme-preset-shot-card { position: absolute; left: 34%; right: 9%; top: 11px; bottom: 10px; border-radius: var(--radius-xs); background: var(--tp-surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); }
 .theme-preset-shot-card::before { content: ''; position: absolute; left: 9px; top: 8px; width: 44%; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--text) 24%, transparent); }
 .theme-preset-shot-dot { position: absolute; right: 16%; top: 19px; width: 8px; height: 8px; border-radius: 50%; background: var(--tp-accent); }
-.theme-preset-shot.is-glass::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 32%, color-mix(in srgb, var(--text) 15%, transparent) 47%, transparent 60%); pointer-events: none; }
 .theme-preset-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-1); }
 .theme-preset-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .theme-preset-check { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); opacity: 0; transform: scale(.8); transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-3) var(--ease-spring); }

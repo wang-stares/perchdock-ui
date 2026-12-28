@@ -263,12 +263,6 @@ export interface AppSettings {
   themeLightAt: string
   /** 定时主题的深色开始时间（HH:mm）；与浅色开始相同则按浅色处理。 */
   themeDarkAt: string
-  /**
-   * 视觉皮肤：ink 是默认的墨色语言（描边分层、不透明卡片）；
-   * glass 是 iOS 27 风格的液态玻璃（毛玻璃模糊、半透明层叠、动态光影、连续圆角）。
-   * 与 material、tint、theme 正交，可以任意叠加。
-   */
-  skin: 'ink' | 'glass'
   /** 界面色板：只换画布、导航与卡片的中性底，不动强调色与语义色。 */
   tint: 'ink' | 'paper' | 'jade' | 'dusk' | 'ember' | 'custom'
   /** 自定义色板的种子色（#RRGGBB）；只在 tint=custom 时生效。 */

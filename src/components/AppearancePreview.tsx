@@ -8,11 +8,6 @@ const themeNames: Record<AppSettings['theme'], string> = {
   scheduled: '定时',
 }
 
-const skinNames: Record<AppSettings['skin'], string> = {
-  ink: '墨色',
-  glass: '液态玻璃',
-}
-
 const materialNames: Record<AppSettings['material'], string> = {
   mica: '云母',
   'mica-alt': '云母 Alt',
@@ -62,8 +57,6 @@ export function AppearancePreview({ settings, compact = false }: { settings: App
   ].filter(Boolean)
   const summary = [
     themeNames[settings.theme],
-    // 皮肤只在不是出厂默认时才占位：默认就是墨色，写出来只是噪音。
-    settings.skin !== 'ink' ? skinNames[settings.skin] : '',
     tintName,
     materialLabel,
     contrastNames[settings.contrast],

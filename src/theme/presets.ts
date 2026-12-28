@@ -10,7 +10,7 @@ import type { AppSettings } from '../types'
 
 /** 外观字段白名单：导出只写这些，导入也只认这些。 */
 export const appearanceKeys = [
-  'skin', 'tint', 'tintSeed', 'tintStrength',
+  'tint', 'tintSeed', 'tintStrength',
   'material', 'materialDepth',
   'cornerRadius', 'density', 'uiFontSize',
   'contrast', 'codeTheme',
@@ -29,7 +29,6 @@ export interface AppearancePreset {
 
 /** 各枚举字段的合法取值；导入时逐项校验，认不出的值整份拒绝，不猜。 */
 const enums: { [K in AppearanceKey]?: readonly string[] } = {
-  skin: ['ink', 'glass'],
   tint: ['ink', 'paper', 'jade', 'dusk', 'ember', 'custom'],
   material: ['solid', 'mica', 'mica-alt', 'acrylic', 'blur'],
   cornerRadius: ['sharp', 'standard', 'round'],
@@ -43,7 +42,6 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 
 /** 出厂外观：预设与「恢复默认外观」都以它为基准。 */
 export const defaultAppearance: AppearancePatch = {
-  skin: 'ink',
   tint: 'ink',
   tintSeed: '#8a7fb0',
   tintStrength: 40,
@@ -76,9 +74,6 @@ export const appearancePresets: AppearancePreset[] = [
   }),
   preset('soft', '暮色宽松', '经典模糊 + 圆润圆角 + 宽松密度 + 大字号，偏休闲。', {
     tint: 'dusk', material: 'blur', materialDepth: 25, cornerRadius: 'round', density: 'comfortable', uiFontSize: 'large', accent: '#7a55e0', accentDark: '#7a55e0',
-  }),
-  preset('glass', '液态玻璃', 'iOS 27 风格：毛玻璃模糊 + 半透明层叠 + 动态光影 + 连续圆角。', {
-    skin: 'glass', material: 'acrylic', materialDepth: 40, cornerRadius: 'round', density: 'comfortable',
   }),
 ]
 
@@ -130,8 +125,6 @@ export function parseAppearance(text: string): ParseResult {
   const patch = {} as Record<string, unknown>
   for (const key of appearanceKeys) {
     const value = (source as Record<string, unknown>)[key]
-    // skin 是后加的维度：1 版导出包里没有这一项，缺它就按出厂的墨色皮肤算，不整份拒绝。
-    if (value === undefined && key === 'skin') { patch[key] = 'ink'; continue }
     if (value === undefined) return { ok: false, error: `缺少字段：${key}` }
     let normalized = value
     const allowed = enums[key]

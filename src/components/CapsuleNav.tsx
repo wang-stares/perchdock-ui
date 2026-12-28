@@ -154,8 +154,6 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
     const aside = asideRef.current
     if (!aside) return
     const asideRect = aside.getBoundingClientRect()
-    // 玻璃皮肤下选中气泡向四周各放大 6px；其它皮肤里气泡与导航项等宽等高。拖动浮起的气泡沿用同一尺寸。
-    const grow = document.documentElement.dataset.skin === 'glass' ? 6 : 0
     const items: DragItem[] = []
     for (const el of Array.from(aside.querySelectorAll<HTMLButtonElement>('.nav-item[data-nav]'))) {
       const key = el.dataset.nav as PageKey | undefined
@@ -164,10 +162,10 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
       items.push({
         key,
         el,
-        left: rect.left - asideRect.left - grow,
-        top: rect.top - asideRect.top - grow,
-        width: rect.width + grow * 2,
-        height: rect.height + grow * 2,
+        left: rect.left - asideRect.left,
+        top: rect.top - asideRect.top,
+        width: rect.width,
+        height: rect.height,
         center: rect.top - asideRect.top + rect.height / 2,
       })
     }
