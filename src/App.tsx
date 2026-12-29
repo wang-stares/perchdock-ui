@@ -283,6 +283,7 @@ export function App() {
   // 主题结算：system 跟系统偏好，scheduled 按本地时间；界面与原生标题栏都读这一个值。
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() =>
     effectiveTheme(settings.theme, settings.themeLightAt, settings.themeDarkAt))
+  const [systemTransparency, setSystemTransparency] = useState(true)
   // 5.1.0 起只有统一 Agent：办公与编程合并，不再有形态切换，所有会话回到同一张列表。
   const agent: AgentProfileId = 'agent'
   const [hardware, setHardware] = useState<HardwareProfile | null>(null)
@@ -535,6 +536,25 @@ export function App() {
     }
   }, [settings.theme, settings.themeLightAt, settings.themeDarkAt])
 
+  // Windows「透明效果」关闭时，DWM 会把原生材质压成纯色；设置页据此提示，材质回调随开关重跑。
+  const refreshSystemTransparency = useCallback(() => {
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<boolean>('get_system_transparency'))
+      .then(enabled => setSystemTransparency(enabled !== false))
+      .catch(() => { /* 浏览器预览：按系统透明效果开启处理 */ })
+  }, [])
+  useEffect(() => {
+    refreshSystemTransparency()
+    const onFocus = () => refreshSystemTransparency()
+    const onVisible = () => { if (!document.hidden) refreshSystemTransparency() }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refreshSystemTransparency])
+
   // 屏幕阅读器播报：设置页自己的分区播报由 SettingsPage 负责，避免进入设置时连播两条。
   useEffect(() => {
     if (!settings.announceChanges || page === 'settings') {
@@ -615,7 +635,7 @@ export function App() {
         .catch(() => { /* browser preview */ })
     }, 260)
     return () => window.clearTimeout(timer)
-  }, [settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme])
+  }, [settings.material, settings.materialDepth, settings.tint, settings.tintSeed, settings.tintStrength, resolvedTheme, systemTransparency])
 
   // 对话阅读区字体：界面保持系统字体，只有 chat-layout 用 --chat-font。
   // 目录字体和上传字体都先取成本地 Blob，再用 FontFace 注册，避免 token 进入 CSS。
@@ -842,6 +862,7 @@ export function App() {
           <SettingsPage
             settings={settings}
             onChange={updateSettings}
+            systemTransparency={systemTransparency}
             hardware={hardware}
             saveStatus={saveStatus}
             onRetrySave={retrySettingsSave}

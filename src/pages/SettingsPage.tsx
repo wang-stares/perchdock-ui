@@ -261,7 +261,7 @@ function AutostartSettings() {
   )
 }
 
-function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onChange: (patch: Partial<AppSettings>) => void }) {
+function AppearanceSettings({ settings, onChange, systemTransparency }: { settings: AppSettings; onChange: (patch: Partial<AppSettings>) => void; systemTransparency: boolean }) {
   const [hexDraft, setHexDraft] = useState(settings.tintSeed)
   const [accentDraft, setAccentDraft] = useState(settings.accent)
   const [accentDarkDraft, setAccentDarkDraft] = useState(settings.accentDark)
@@ -583,7 +583,7 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">窗口材质</div>
-            <div className="setting-desc">云母采用 Windows 11 原生色调，不显示壁纸纹理；云母 Alt 是标签页云母，底色更浅；亚克力会模糊壁纸并透出背景，为新安装默认；模糊是经典 Aero 毛玻璃；纯色模式不透视壁纸。系统不支持时自动回退到亚克力。</div>
+            <div className="setting-desc">云母采用 Windows 11 原生色调，不显示壁纸纹理；云母 Alt 是标签页云母，底色更浅；亚克力会模糊壁纸并透出背景，为新安装默认；模糊是经典 Aero 毛玻璃；纯色模式不透视壁纸。系统不支持时自动回退到亚克力；Windows 透明效果关闭时回退为无模糊半透明。</div>
           </div>
           <div className="segmented" role="group" aria-label="窗口材质">
             <button aria-pressed={settings.material === 'mica'} type="button" className={settings.material === 'mica' ? 'active' : ''} onClick={() => onChange({ material: 'mica' })}><Waves size={12} /> 云母</button>
@@ -593,6 +593,20 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
             <button aria-pressed={settings.material === 'solid'} type="button" className={settings.material === 'solid' ? 'active' : ''} onClick={() => onChange({ material: 'solid' })}><Palette size={12} /> 纯色</button>
           </div>
         </div>
+
+        {!systemTransparency && settings.material !== 'solid' && (
+          <div className="settings-callout settings-callout-warn" role="status">
+            <AlertCircle size={15} aria-hidden />
+            <span>Windows「透明效果」已关闭，云母、亚克力与模糊会被系统压成纯色；现已回退为无模糊的半透明，开启后可恢复壁纸模糊与色调。</span>
+            <button
+              type="button"
+              className="inline-link"
+              onClick={() => { void import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_transparency_settings')).catch(() => { /* browser preview */ }) }}
+            >
+              打开 Windows 设置
+            </button>
+          </div>
+        )}
 
         <div className={`setting-row setting-row-stack ${settings.material === 'solid' ? 'is-disabled' : ''}`}>
           <div className="setting-copy">
@@ -837,16 +851,6 @@ function AppearanceSettings({ settings, onChange }: { settings: AppSettings; onC
           </div>
         </div>
 
-        <div className="settings-callout">
-          若材质显示为纯色，请确认 Windows「设置 → 个性化 → 颜色 → 透明效果」已开启。
-          <button
-            type="button"
-            className="inline-link"
-            onClick={() => { void import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_transparency_settings')).catch(() => { /* browser preview */ }) }}
-          >
-            打开设置
-          </button>
-        </div>
       </section>
     </>
   )
@@ -3383,9 +3387,10 @@ function initialPage(): SettingsPageId {
   return 'appearance'
 }
 
-export function SettingsPage({ settings, onChange, hardware, guideSignals, onGuideNavigate, jumpTo, onJumpHandled, saveStatus, onRetrySave, saveSettingsNow, resetSettingsNow }: {
+export function SettingsPage({ settings, onChange, systemTransparency, hardware, guideSignals, onGuideNavigate, jumpTo, onJumpHandled, saveStatus, onRetrySave, saveSettingsNow, resetSettingsNow }: {
   settings: AppSettings
   onChange: (patch: Partial<AppSettings>) => void
+  systemTransparency: boolean
   onReset?: (next: AppSettings) => void
   hardware: HardwareProfile | null
   guideSignals: GuideSignals
@@ -3573,7 +3578,7 @@ export function SettingsPage({ settings, onChange, hardware, guideSignals, onGui
       case 'appearance': return (
         <>
           <div className="settings-appearance-preview"><AppearancePreview settings={settings} compact /></div>
-          <AppearanceSettings settings={settings} onChange={onChange} />
+          <AppearanceSettings settings={settings} onChange={onChange} systemTransparency={systemTransparency} />
         </>
       )
       case 'accessibility': return <AccessibilitySettings settings={settings} onChange={onChange} onOpenAppearance={target => { rememberPage('appearance'); focusTarget(target || 'setting-contrast') }} />

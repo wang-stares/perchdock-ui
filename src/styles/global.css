@@ -1492,6 +1492,15 @@ button.strip-chip:hover { background: var(--surface-hover); }
 .settings-detail-lead { display: flex; align-items: center; gap: var(--sp-3); margin: 0 0 var(--sp-4); font-size: var(--fs-body); color: var(--text-3); }
 .settings-callout { margin-top: var(--sp-5); padding: var(--sp-4) var(--sp-5); border-radius: var(--radius); background: var(--accent-softer); box-shadow: inset 0 0 0 1px var(--line); font-size: var(--fs-body); color: var(--text-2); line-height: var(--lh-normal); }
 .settings-callout-error { background: var(--danger-soft); color: var(--text); }
+.settings-callout-warn {
+  display: flex; align-items: flex-start; gap: var(--sp-3); flex-wrap: wrap;
+  margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--text);
+}
+.settings-callout-warn > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.settings-callout-warn .inline-link { margin-left: auto; flex: none; font-weight: var(--fw-medium); }
 /* 主题预设：整行铺开，六张带小样张的预设卡（三列），导出/导入/恢复默认收在下方右端。
    选中态沿用推荐档令牌（强调色 7% 混底 + 42% 描边），不另起一套配色。 */
 .theme-preset-row { flex-direction: column; align-items: stretch; gap: var(--sp-4); }
