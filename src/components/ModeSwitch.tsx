@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { scheduleAfterPaint } from '../motion/postPaint'
 import { Bot, MessageCircle } from 'lucide-react'
 
 /** 位移超过这个像素才算拖动，否则仍按点击切换。 */
@@ -67,17 +68,42 @@ export function ModeSwitch({ agentMode, disabled, onChange }: {
   const [geometry, setGeometry] = useState<SegCell>({ x: 0, y: 0, w: 0, h: 0, cx: 0 })
   const [ready, setReady] = useState(false)
   const [drag, setDrag] = useState<SegDragView | null>(null)
+  const readyRef = useRef(false)
+  const readyMeasured = useRef(false)
+
+  const readGeometry = useCallback((): SegCell | null => {
+    const wrap = wrapRef.current
+    if (!wrap) return null
+    return readCells(wrap)[activeIndex] ?? null
+  }, [activeIndex])
+
+  const applyGeometry = useCallback((next: SegCell) => {
+    setGeometry(prev => (
+      Math.abs(prev.x - next.x) < 0.01 && Math.abs(prev.y - next.y) < 0.01 &&
+      Math.abs(prev.w - next.w) < 0.01 && Math.abs(prev.h - next.h) < 0.01
+        ? prev
+        : next
+    ))
+  }, [])
+
+  const measure = useCallback(() => {
+    const next = readGeometry()
+    if (next) applyGeometry(next)
+  }, [readGeometry, applyGeometry])
 
   useLayoutEffect(() => {
     const wrap = wrapRef.current
     if (!wrap) return
-    const measure = () => {
-      const active = readCells(wrap)[activeIndex]
-      if (active) setGeometry(active)
-    }
-    measure()
-    setReady(true)
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (readyMeasured.current) measure()
+    let firstReport = true
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      // 注册后的首次回调只是重复通报当前尺寸，别为此再读一次 rect/offset 把整页布局重跑一遍。
+      if (firstReport) {
+        firstReport = false
+        return
+      }
+      measure()
+    }) : null
     if (observer) {
       observer.observe(wrap)
       for (const el of Array.from(wrap.querySelectorAll<HTMLElement>('button'))) observer.observe(el)
@@ -87,7 +113,26 @@ export function ModeSwitch({ agentMode, disabled, onChange }: {
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [activeIndex])
+  }, [measure])
+
+  useEffect(() => {
+    if (ready) return
+    // 与胶囊控件同理：等首帧完成布局/绘制之后再量，下一帧再亮出滑块，
+    // 避免对话页首次挂载时在提交阶段读 rect 把整页布局强制跑一遍。
+    let rafReady = 0
+    const cancel = scheduleAfterPaint(readGeometry, next => {
+      readyMeasured.current = true
+      if (next) applyGeometry(next)
+      rafReady = window.requestAnimationFrame(() => {
+        readyRef.current = true
+        setReady(true)
+      })
+    })
+    return () => {
+      cancel()
+      window.cancelAnimationFrame(rafReady)
+    }
+  }, [ready, readGeometry, applyGeometry])
 
   function startDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || disabled) return

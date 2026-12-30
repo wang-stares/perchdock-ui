@@ -119,6 +119,8 @@ export interface Recommendation {
   reasons: string[]
   performance?: ModelPerformance | null
   breakdown?: ScoreBreakdown | null
+  role?: string
+  roleLabel?: string
 }
 export interface ModelWeightOption {
   variant: ModelVariant
@@ -221,7 +223,45 @@ export interface GpuRuntimeActionResult {
 /** 一次启动 / 关闭的结果；message 是能直接给用户看的一句话。 */
 export interface RuntimeOpResult { ok: boolean; model: string; message: string; contextLength: number }
 
-export interface ChatModels { backend: string; backendDetail: string; models: string[]; embeddedReady: boolean; loaded: string[]; busy: string; revision: number }
+export interface ChatModels {
+  backend: string
+  backendDetail: string
+  models: string[]
+  /** 原地加入的外部模型（不在当前模型目录里）：name 是文件名，path 是原位置。 */
+  externalModels?: { name: string; path: string }[]
+  embeddedReady: boolean
+  loaded: string[]
+  busy: string
+  revision: number
+}
+
+/** 全局扫描发现的一份模型；path 是原位置，「原地加入」与「移入模型目录」都带着它。 */
+export interface ModelScanHit {
+  path: string
+  fileName: string
+  directory: string
+  bytes: number
+  quant: string
+  sizeLabel: string
+  display: string
+}
+
+/** 一次全局扫描的状态快照；界面轮询它拿进度、结果与取消状态。 */
+export interface ModelScanState {
+  running: boolean
+  done: boolean
+  cancelled: boolean
+  error: string
+  directoriesScanned: number
+  found: number
+  results: ModelScanHit[]
+  roots: string[]
+  startedAt: string
+  finishedAt: string
+}
+
+/** 外部模型操作（原地加入 / 移出列表 / 移入模型目录）的结果。 */
+export interface ModelActionResult { ok: boolean; message: string; revision?: number }
 
 /** 模型下载目录的状态；freeBytes 是当前目录所在磁盘的剩余空间。 */
 export interface ModelDirectoryState {

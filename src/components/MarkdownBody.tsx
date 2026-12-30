@@ -1,4 +1,4 @@
-import { isValidElement, memo, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
+import { isValidElement, memo, useDeferredValue, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
@@ -160,6 +160,47 @@ function useStreamedText(content: string, streaming: boolean) {
   return streaming ? shown : content
 }
 
+function markdownElement(content: string): ReactElement {
+  // 直接调用纯函数组件：拿到的是已经走完 remark + highlight 的宿主元素树，能跨挂载复用；
+  // 若只缓存 <ReactMarkdown> 元素，重新挂载时 React 仍会再执行一次 Markdown()，等于没缓存。
+  return ReactMarkdown({
+    children: content,
+    remarkPlugins: [remarkGfm, remarkBreaks],
+    rehypePlugins: [rehypeHtmlAsText, [rehypeHighlight, { detect: false, ignoreMissing: true }]],
+    components,
+    urlTransform: url => /^(https?:|mailto:)/i.test(url) ? url : '',
+  }) as ReactElement
+}
+
+/**
+ * 终稿正文按内容缓存渲染结果：切页会把 ChatPage 卸载，没有缓存时每次回来都要把整段历史
+ * 重新跑一遍 remark + highlight（几十条就是几百毫秒，过场帧成片掉）。React 元素不可变，
+ * 复用时宿主节点仍按各实例各自挂载，页面显示完全一致。
+ */
+const MD_CACHE_LIMIT = 240
+const MD_CACHE_CHARS = 3_000_000
+const mdCache = new Map<string, ReactElement>()
+let mdCacheChars = 0
+
+function cachedMarkdown(content: string): ReactElement {
+  const hit = mdCache.get(content)
+  if (hit) {
+    mdCache.delete(content)
+    mdCache.set(content, hit)
+    return hit
+  }
+  const element = markdownElement(content)
+  mdCache.set(content, element)
+  mdCacheChars += content.length
+  while (mdCache.size > MD_CACHE_LIMIT || mdCacheChars > MD_CACHE_CHARS) {
+    const oldest = mdCache.keys().next().value
+    if (oldest === undefined) break
+    mdCache.delete(oldest)
+    mdCacheChars -= oldest.length
+  }
+  return element
+}
+
 /**
  * 对话正文的 Markdown 渲染器。
  * 只开 GFM 与本地高亮，不开 rehype-raw；原始 HTML 按文本处理，不用 CDN、不加载远程图片。
@@ -174,14 +215,7 @@ export const MarkdownBody = memo(function MarkdownBody({ content, streaming = fa
   const shown = streaming ? deferred : paced
   return (
     <div className="md-body">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        rehypePlugins={[rehypeHtmlAsText, [rehypeHighlight, { detect: false, ignoreMissing: true }]]}
-        components={components}
-        urlTransform={url => /^(https?:|mailto:)/i.test(url) ? url : ''}
-      >
-        {shown}
-      </ReactMarkdown>
+      {streaming ? markdownElement(shown) : cachedMarkdown(shown)}
     </div>
   )
 })

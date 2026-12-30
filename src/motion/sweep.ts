@@ -23,6 +23,9 @@ export interface MorphRect {
   /** 相对所在舞台的 x / y；点击时就算好，舞台随后移动也不会把起点算偏。 */
   offsetX?: number
   offsetY?: number
+  /** 点击时顺手抄下的舞台尺寸；动画起点可直接换算，不必在挂载后重读布局。 */
+  stageWidth?: number
+  stageHeight?: number
 }
 
 export interface RectOptions {
@@ -39,6 +42,8 @@ export function rectOf(el: Element | null, options: RectOptions = {}): MorphRect
     const base = options.relativeTo.getBoundingClientRect()
     out.offsetX = rect.left - base.left
     out.offsetY = rect.top - base.top
+    out.stageWidth = base.width
+    out.stageHeight = base.height
   }
   return out
 }
@@ -50,6 +55,33 @@ interface Trip {
 }
 
 const live = new Set<Trip>()
+const idleWaiters = new Set<() => void>()
+let idleFlushQueued = false
+
+function queueIdleFlush(): void {
+  if (idleFlushQueued || idleWaiters.size === 0) return
+  idleFlushQueued = true
+  queueMicrotask(() => {
+    idleFlushQueued = false
+    if (live.size > 0) return
+    const waiters = [...idleWaiters]
+    idleWaiters.clear()
+    for (const waiter of waiters) waiter()
+  })
+}
+
+/**
+ * 等当前这趟换页转场播完再执行（没有在途转场就立即执行）。
+ * 返回取消函数；页面卸载时可调用，避免转场结束后的回调继续更新已离开的页面。
+ */
+export function whenMorphSettled(callback: () => void): () => void {
+  if (live.size === 0) {
+    callback()
+    return () => {}
+  }
+  idleWaiters.add(callback)
+  return () => { idleWaiters.delete(callback) }
+}
 /**
  * 前进：新页 300ms 长出来，旧页在前 160ms 内退场。返回：200ms 沿原路缩回去。
  * 曲线见文件头：缩放用 in-out，透明度用更快的 out。
@@ -86,6 +118,14 @@ function clearTrip(trip: Trip): void {
  * origin 的 offsetX / offsetY 是点击时相对舞台算好的，舞台随后移动也不会把原点算偏。
  */
 function anchorOf(origin: MorphRect | null, page: HTMLElement): { x: number; y: number } {
+  // 点击时已经抄下舞台尺寸与点击点相对舞台的偏移：直接用这份快照换算原点，
+  // 避免在 layout effect 里对新挂载页面 getBoundingClientRect() 强制整页布局（切页掉帧的主因之一）。
+  if (origin && origin.offsetX != null && origin.offsetY != null && origin.stageWidth != null && origin.stageHeight != null) {
+    return {
+      x: Math.max(0, Math.min(origin.stageWidth, origin.offsetX + origin.width / 2)),
+      y: Math.max(0, Math.min(origin.stageHeight, origin.offsetY + origin.height / 2)),
+    }
+  }
   const rect = page.getBoundingClientRect()
   if (!origin) return { x: 0, y: rect.height / 2 }
   const left = origin.offsetX ?? origin.left - rect.left
@@ -186,6 +226,7 @@ export function morph(
     }
     live.delete(trip)
     if (notify) onDone?.()
+    queueIdleFlush()
   }
   animations[0].onfinish = () => finish(true)
   animations[0].oncancel = () => finish(false)
@@ -199,6 +240,7 @@ export function settleMorph(): void {
     clearTrip(trip)
     live.delete(trip)
   }
+  queueIdleFlush()
 }
 
 subscribeMotion(() => {

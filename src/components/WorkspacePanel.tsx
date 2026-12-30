@@ -3,6 +3,7 @@ import { Bot, ChevronLeft, File as FileIcon, FolderClosed, History, Image as Ima
 import { agentApi, api } from '../api'
 import { pickNativeFolder } from '../folderDialog'
 import type { GoalSnapshot, StoredSession, SubTasksState, WorkspaceChangeRow, WorkspaceDiff, WorkspaceEntry, WorkspaceFile, WorkspaceInfo } from '../types'
+import { isPageParked } from '../motion/page'
 
 // 工作区面板（4.0.0 阶段 5）：右栏的「文件 / 预览 / 变更」三块。
 //
@@ -132,7 +133,7 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
     }
 
     void tick()
-    const timer = window.setInterval(() => { void tick() }, 2000)
+    const timer = window.setInterval(() => { if (!isPageParked('chat')) void tick() }, 2000)
     return () => { stopped = true; window.clearInterval(timer) }
   }, [active, ready, sessionId, workspaceEpoch, tab, path, file?.relativePath])
 
@@ -148,7 +149,7 @@ export function WorkspacePanel({ active, ready = true, sessionId, sessionWorkspa
       }).catch(() => { /* 拿不到就只展示 SSE 给过的 */ })
     }
     pull()
-    const timer = window.setInterval(pull, 2000)
+    const timer = window.setInterval(() => { if (!isPageParked('chat')) pull() }, 2000)
     return () => { stopped = true; window.clearInterval(timer) }
   }, [active, ready, sessionId, workspaceEpoch, tab])
 

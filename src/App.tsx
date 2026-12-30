@@ -10,6 +10,7 @@ import { LIFT, useSurfaces } from './motion/surface'
 import { motionOn, setMotionEnabled, transitionMode } from './motion/toggle'
 import { PageStage, usePageSwap } from './motion/page'
 import { rectOf, type MorphRect } from './motion/sweep'
+import { cachedNavOrigin, refreshOriginCache, scheduleOriginCacheRefresh } from './motion/originCache'
 import { LibraryPage } from './pages/LibraryPage'
 import { ModelsPage } from './pages/ModelsPage'
 import { ChatPage } from './pages/ChatPage'
@@ -101,10 +102,14 @@ interface SettingsSaveWaiter {
 /** 点击原点：优先用真正被点的元素；定时器/引导没有元素时退回目标页的导航按钮。 */
 function resolveOrigin(next: PageKey, origin?: HTMLElement | MorphRect | null): MorphRect | null {
   if (origin && !(origin instanceof HTMLElement)) return origin
-  return rectOf(
-    origin instanceof HTMLElement ? origin : document.querySelector<HTMLElement>(`[data-nav="${next}"]`),
-    { relativeTo: document.querySelector<HTMLElement>('.main') },
-  )
+  const el = origin instanceof HTMLElement ? origin : document.querySelector<HTMLElement>(`[data-nav="${next}"]`)
+  // 导航按钮的矩形在布局完成后已缓存；点击事件里直接用快照，不再触发同步强制布局。
+  const navKey = el?.dataset.nav
+  if (navKey && el?.classList.contains('nav-item')) {
+    const cached = cachedNavOrigin(navKey)
+    if (cached) return cached
+  }
+  return rectOf(el, { relativeTo: document.querySelector<HTMLElement>('.main') })
 }
 
 const pageLabels: Record<PageKey, string> = {
@@ -317,6 +322,7 @@ export function App() {
   const toastTimer = useRef<number | null>(null)
   const previousJobs = useRef<DownloadJob[]>([])
   const jobsSignature = useRef('')
+  const chatModelsSignature = useRef('')
   const startupPageApplied = useRef(false)
 
   /** 自动检查的展示口径：只在真有可安装更新时亮横幅；忽略/延后的版本不反复弹。 */
@@ -436,12 +442,40 @@ export function App() {
 
   // 有下载完成时模型清单会变：只在「完成数」变化时重读一次，不跟着 2.2 秒的进度轮询打后端。
   // 换页与重新打开清单时也补读一次：首次启动时后端可能还没探测完，不能把 0 当成最终答案。
+  // 换页原点几何缓存：应用就绪、窗口缩放、导航宽度过渡和字体就绪后刷新，点击时不再现读布局。
+  useEffect(() => {
+    if (!ready) return
+    refreshOriginCache()
+    const onResize = () => scheduleOriginCacheRefresh()
+    window.addEventListener('resize', onResize)
+    const stage = document.querySelector<HTMLElement>('.main.shot-stage')
+    const aside = document.querySelector<HTMLElement>('.capsule')
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null
+    if (observer) {
+      if (stage) observer.observe(stage)
+      if (aside) observer.observe(aside)
+    }
+    void document.fonts?.ready.then(() => scheduleOriginCacheRefresh()).catch(() => { /* 字体读不到不影响 */ })
+    return () => {
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+    }
+  }, [ready])
+
   const completedDownloads = useMemo(() => jobs.filter(job => job.state === 1).length, [jobs])
   useEffect(() => {
     if (!ready) return
     let alive = true
     void api.chatModels()
-      .then(models => { if (alive) setChatModels(models) })
+      .then(models => {
+        if (!alive) return
+        // 换页会补读一次清单；内容没变就别换引用——否则 App 整体重渲染，刚挂上的页面
+        // 会在这 300ms 过场里再整页算一遍，正好把过场帧卡掉。
+        const signature = JSON.stringify(models)
+        if (signature === chatModelsSignature.current) return
+        chatModelsSignature.current = signature
+        setChatModels(models)
+      })
       .catch(() => { /* 内核可能还在启动，下一次轮询会补上 */ })
     return () => { alive = false }
   }, [ready, completedDownloads, page])

@@ -1,4 +1,4 @@
-import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StatsDashboard, StatsRange, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, BrowserState, BrowserInputPayload, BrowserStreamEvent, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
+import type { AgentMemoryClearResult, AgentMemoryInfo, AgentSkillInfo, AgentUndoResult, AppSettings, AutostartState, DiagnosticCleanupResult, DiagnosticLogStatus, DiagnosticTail, FontDownloadProgress, FontLibraryState, GoalResult, GoalSnapshot, Edge0Settings, Edge0State, Edge0Status, CatalogModel, ChatModels, DownloadJob, GpuRuntimeActionResult, GpuRuntimeState, HardwareProfile, ModelActionResult, ModelDirectorySaveResult, ModelDirectoryState, ModelDeleteResult, ModelScanState, ModelSourceUpdate, ModelSourcesState, ModelWeightPlan, Recommendation, RuntimeOpResult, RuntimeState, StatsDashboard, StatsRange, StorageCleanupResult, StorageOverview, SessionBinding, SessionExport, SubTasksState, WorkspaceDiff, WebFetchResult, BrowserState, BrowserInputPayload, BrowserStreamEvent, WorkspaceEntry, WorkspaceFile, WorkspaceInfo, WorkspaceRevision, WorkspaceChangeRow, StoredSession, StoredTurn, StreamChunk, UpdateCheck, UpdateDownload, UpdateInstallPrep, UpdateInstallResult, UpdateOutcome, DeltaPrepareResult } from './types'
 
 export interface ApiConfig { baseUrl: string; token: string }
 
@@ -76,10 +76,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => request<{ ok: boolean; version: string }>('/api/health'),
   hardware: () => request<HardwareProfile>('/api/hardware'),
-  recommend: () => request<Recommendation[]>('/api/library/recommend'),
+  recommend: (refresh = false) => request<Recommendation[]>(`/api/library/recommend${refresh ? '?refresh=1' : ''}`),
+  recommendCached: () => request<{ items: Recommendation[]; savedAt: string | null }>('/api/library/recommend/cached'),
   refine: () => request<Recommendation[]>('/api/library/refine', { method: 'POST' }),
-  search: (query: string, page = 1, pageSize = 24, grouping: 'merged' | 'split' = 'merged') =>
-    request<{ models: CatalogModel[]; warning: string }>(`/api/library/search?query=${encodeURIComponent(query)}&page=${page}&pageSize=${pageSize}&grouping=${grouping}`),
+  search: (
+    query: string,
+    page = 1,
+    pageSize = 24,
+    grouping: 'merged' | 'split' = 'merged',
+    options: { signal?: AbortSignal; local?: boolean; refresh?: boolean } = {},
+  ) => {
+    const params = new URLSearchParams({
+      query,
+      page: String(page),
+      pageSize: String(pageSize),
+      grouping,
+    })
+    if (options.local) params.set('local', '1')
+    if (options.refresh) params.set('refresh', '1')
+    return request<{ models: CatalogModel[]; warning: string }>(`/api/library/search?${params.toString()}`, { signal: options.signal })
+  },
   variants: (key: string) => request<CatalogModel>('/api/library/variants', { method: 'POST', body: JSON.stringify({ key }) }),
   weights: (key: string) => request<ModelWeightPlan>(`/api/library/weights?key=${encodeURIComponent(key)}`),
   downloads: () => request<DownloadJob[]>('/api/downloads'),
@@ -132,6 +148,19 @@ export const api = {
     request<ModelDirectorySaveResult>('/api/models/directory', { method: 'PUT', body: JSON.stringify({ path }) }),
   deleteModel: (fileName: string) =>
     request<ModelDeleteResult>(`/api/models/${encodeURIComponent(fileName)}`, { method: 'DELETE' }),
+  /** 全局扫描：读当前 / 上一次扫描的状态（固定磁盘 + 自选文件夹里找可加载的 GGUF）。 */
+  modelScan: () => request<ModelScanState>('/api/models/scan'),
+  startModelScan: (folders: string[] = []) =>
+    request<ModelScanState>('/api/models/scan', { method: 'POST', body: JSON.stringify({ folders }) }),
+  cancelModelScan: () => request<ModelScanState>('/api/models/scan/cancel', { method: 'POST' }),
+  /** 原地加入：只登记路径，不移动原文件；移除时也绝不删原文件。 */
+  addExternalModel: (path: string) =>
+    request<ModelActionResult>('/api/models/external', { method: 'POST', body: JSON.stringify({ path }) }),
+  removeExternalModel: (path: string) =>
+    request<ModelActionResult>('/api/models/external/remove', { method: 'POST', body: JSON.stringify({ path }) }),
+  /** 移入当前模型目录：之后与普通模型一样可以启动与删除。 */
+  importModelFile: (path: string) =>
+    request<ModelActionResult>('/api/models/import', { method: 'POST', body: JSON.stringify({ path }) }),
   fonts: () => request<FontLibraryState>('/api/fonts'),
   downloadFont: (id: string, signal?: AbortSignal) =>
     request<FontLibraryState>('/api/fonts/download', { method: 'POST', body: JSON.stringify({ id }), signal }),

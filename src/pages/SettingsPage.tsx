@@ -1995,7 +1995,7 @@ function StorageSettings({ onReset }: {
         <div className="setting-row">
           <div className="setting-copy">
             <div className="setting-name">模型下载目录</div>
-            <div className="setting-desc">新下载的 GGUF 会写到这里，「我的模型」也只扫描这里。切换不会移动已有文件。</div>
+            <div className="setting-desc">新下载的 GGUF 会写到这里，「我的模型」默认扫描这里；其它位置的模型可以在「我的模型」里用「全局扫描」找出来加入。切换不会移动已有文件。</div>
           </div>
           <span className={`chip ${directory?.custom ? 'success' : ''}`}>{directory?.custom ? '自定义' : '默认'}</span>
         </div>
@@ -2091,7 +2091,7 @@ function StorageSettings({ onReset }: {
 
       <p className="settings-note">
         填绝对路径后保存，例如 <code>D:\Models\PerchDock</code>。已有模型不会自动搬迁；下载进行中不能切换目录。
-        旧目录里的文件仍留在原处，需要时手动移动过来再回到「我的模型」刷新。
+        旧目录里的文件仍留在原处，可以在「我的模型」里用「全局扫描」原地加入，或手动移动过来再刷新。
       </p>
 
       <ConfirmDialog
@@ -3486,7 +3486,13 @@ export function SettingsPage({ settings, onChange, systemTransparency, hardware,
     focusTarget(entry.targetId)
   }
 
+  const scrollResetReady = useRef(false)
   useEffect(() => {
+    // 首次挂载的滚动容器本来就在顶部；这时写 scrollTop 会让浏览器为刚挂上的整页内容强制跑一遍布局。
+    if (!scrollResetReady.current) {
+      scrollResetReady.current = true
+      return
+    }
     if (paneRef.current) paneRef.current.scrollTop = 0
   }, [activePage, query])
 

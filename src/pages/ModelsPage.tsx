@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Cpu, Download, Loader2, Power, PowerOff, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { Cpu, Download, FolderOpen, Loader2, Power, PowerOff, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { api } from '../api'
-import type { ChatModels, GpuRuntimeState, RuntimeState, SessionBinding } from '../types'
+import { whenMorphSettled } from '../motion/sweep'
+import { isPageParked, usePageActivation } from '../motion/page'
+import type { ChatModels, GpuRuntimeState, ModelScanHit, ModelScanState, RuntimeState, SessionBinding } from '../types'
 
 function gib(value: number | null) {
   if (!value || value <= 0) return '—'
@@ -54,18 +56,37 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
   const [gpuState, setGpuState] = useState<GpuRuntimeState | null>(null)
   const [gpuInstallBusy, setGpuInstallBusy] = useState(false)
   const [gpuNote, setGpuNote] = useState('')
+  // 全局扫描（5.7.0-beta.3）：面板打开时读一次状态，扫描中轮询进度；结果只在用户点「原地加入 / 移入模型目录」后才进入「我的模型」。
+  const [scanOpen, setScanOpen] = useState(false)
+  const [scan, setScan] = useState<ModelScanState | null>(null)
+  const [scanFolders, setScanFolders] = useState<string[]>([])
+  const [scanFolderInput, setScanFolderInput] = useState('')
+  const [scanAction, setScanAction] = useState('')
 
+  const dataSig = useRef('')
+  const scanSig = useRef('')
   // 并发 refresh 会乱序返回：只认最后一次发起的请求，旧响应不再覆盖新状态。
   const refreshSeq = useRef(0)
   // 运行态轮询与 refresh 也会互相覆盖：单独发一个号，谁后发谁算。
   const runtimeSeq = useRef(0)
   const lastRevision = useRef(-1)
 
-  async function refresh(silent = false) {
+  async function refresh(silent = false, quiet = false) {
     const seq = ++refreshSeq.current
     const runtimeToken = ++runtimeSeq.current
     if (!silent) setLoading(true)
-    setRefreshing(true)
+    if (!quiet) setRefreshing(true)
+    const apply = (update: () => void) => {
+      // 首访过场期间把整页模型列表/运行态的更新留到缩放结束，避免在动画里再排一次几百张卡片。
+      whenMorphSettled(() => {
+        if (seq !== refreshSeq.current) return
+        startTransition(() => {
+          update()
+          if (!quiet) setRefreshing(false)
+          setLoading(false)
+        })
+      })
+    }
     try {
       const [state, chatModels, bindings] = await Promise.all([
         api.runtime(),
@@ -73,20 +94,31 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
         api.sessionBindings(),
       ])
       if (seq !== refreshSeq.current || runtimeToken !== runtimeSeq.current) return
-      setRuntime(state)
-      setModels(chatModels)
-      setSessions(bindings.sessions)
       lastRevision.current = Math.max(state.modelsRevision ?? 0, chatModels.revision ?? 0)
-      setError('')
+      const sig = JSON.stringify([state, chatModels, bindings.sessions])
+      apply(() => {
+        if (quiet) {
+          if (sig === dataSig.current) return
+          dataSig.current = sig
+        } else dataSig.current = sig
+        setRuntime(state)
+        setModels(chatModels)
+        setSessions(bindings.sessions)
+        setError('')
+      })
     } catch (e) {
       if (seq !== refreshSeq.current) return
-      setError(e instanceof Error ? e.message : '读不到模型运行态')
-    } finally {
-      if (seq === refreshSeq.current) {
-        setLoading(false)
-        setRefreshing(false)
-      }
+      if (quiet) return
+      apply(() => setError(e instanceof Error ? e.message : '读不到模型运行态'))
     }
+  }
+
+  function applyScan(next: Awaited<ReturnType<typeof api.modelScan>>) {
+    const sig = JSON.stringify(next)
+    whenMorphSettled(() => {
+      if (sig === scanSig.current || isPageParked('models')) return
+      startTransition(() => { scanSig.current = sig; setScan(next) })
+    })
   }
 
   /** 目录版本没变就只更新运行态；变了才重拉清单，避免每 4 秒都扫一次目录。 */
@@ -108,19 +140,26 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
 
   useEffect(() => {
     void refresh()
+    void api.modelScan().then(applyScan).catch(() => { /* 没扫过时也会回空闲态；读不到不拦页面 */ })
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void poll()
+      if (document.visibilityState === 'visible' && !isPageParked('models')) void poll()
     }, 4000)
     return () => window.clearInterval(timer)
     // 只在挂载时启动；refresh / poll 只读 ref 与 setter，不依赖本次渲染的 state。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 从别的页切回来时静默刷新一次运行态与模型清单（保活不重挂，数据不能停在离开时）；内容没变不提交。
+  usePageActivation('models', () => {
+    void refresh(true, true)
+    void api.modelScan().then(applyScan).catch(() => { /* 读不到就保留旧状态 */ })
+  })
+
   // 启动 / 关闭期间每秒读一次运行态，把 llama-server 的加载进度带到卡片上。
   useEffect(() => {
     if (!busyName) return
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void poll()
+      if (document.visibilityState === 'visible' && !isPageParked('models')) void poll()
     }, 1000)
     return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,6 +183,94 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
     }
     return list
   }, [installed, running])
+
+  const externalByName = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const item of models?.externalModels ?? []) map[item.name] = item.path
+    return map
+  }, [models])
+
+  // 扫描进行中每 500ms 拉一次进度；关闭面板不取消扫描，重新打开继续看。
+  useEffect(() => {
+    if (!scanOpen || !scan?.running) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || isPageParked('models')) return
+      void api.modelScan().then(next => setScan(next)).catch(() => { /* 保留上一次进度 */ })
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [scanOpen, scan?.running])
+
+  async function openScan() {
+    setScanOpen(true)
+    try {
+      setScan(await api.modelScan())
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '读不到扫描状态')
+    }
+  }
+
+  function addScanFolder() {
+    const value = scanFolderInput.trim().replace(/^"|"$/g, '')
+    if (!value) return
+    if (!scanFolders.some(folder => folder.toLowerCase() === value.toLowerCase())) {
+      setScanFolders(prev => [...prev, value])
+    }
+    setScanFolderInput('')
+  }
+
+  async function startScan() {
+    setScanAction('scan')
+    try {
+      const next = await api.startModelScan(scanFolders)
+      setScan(next)
+      if (next.error) toast(next.error)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '启动全局扫描失败')
+    } finally {
+      setScanAction('')
+    }
+  }
+
+  async function cancelScan() {
+    setScanAction('scan-cancel')
+    try {
+      setScan(await api.cancelModelScan())
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '取消扫描失败')
+    } finally {
+      setScanAction('')
+    }
+  }
+
+  /** 扫描结果逐份处理：原地加入只登记路径，移入模型目录会搬走文件。 */
+  async function handleScanHit(hit: ModelScanHit, mode: 'add' | 'move') {
+    const key = `${mode}:${hit.path}`
+    setScanAction(key)
+    try {
+      const result = mode === 'add' ? await api.addExternalModel(hit.path) : await api.importModelFile(hit.path)
+      toast(result.message)
+      if (!result.ok) {
+        setError(result.message)
+        // 多半是目录或清单已经变了（同名、已存在、被移走）：重拉一次扫描状态把过时项去掉。
+        void api.modelScan().then(setScan).catch(() => { /* 保留原结果 */ })
+        return
+      }
+      if (typeof result.revision === 'number') lastRevision.current = result.revision
+      setScan(current => {
+        if (!current) return current
+        const results = current.results.filter(item => item.path !== hit.path)
+        return { ...current, results, found: results.length }
+      })
+      setError('')
+      await refresh(true)
+    } catch (e) {
+      const text = e instanceof Error ? e.message : '处理模型失败'
+      setError(text)
+      toast(text)
+    } finally {
+      setScanAction('')
+    }
+  }
 
   const availableCount = names.filter(name => !running.some(item => sameModel(item.name, name))).length
 
@@ -243,6 +370,31 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
   }
 
   async function remove(name: string) {
+    const externalPath = externalByName[name]
+    if (externalPath) {
+      // 外部模型只能「移出列表」：不删原文件，也不做乐观移除，等后端确认。
+      setBusyName(name)
+      setConfirmDelete(null)
+      try {
+        const result = await api.removeExternalModel(externalPath)
+        toast(result.message)
+        if (!result.ok) {
+          setError(result.message)
+          setConfirmDelete(name)
+        } else {
+          if (typeof result.revision === 'number') lastRevision.current = result.revision
+          await refresh(true)
+        }
+      } catch (e) {
+        const text = e instanceof Error ? e.message : '移出列表失败'
+        setError(text)
+        toast(text)
+      } finally {
+        setBusyName('')
+      }
+      return
+    }
+
     const before = models
     setBusyName(name)
     setConfirmDelete(null)
@@ -285,6 +437,9 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
           </p>
         </div>
         <div className="head-actions">
+          <button className="btn ghost" onClick={() => void openScan()}>
+            <Search />全局扫描
+          </button>
           <button className="btn ghost" onClick={() => void refresh()} disabled={refreshing}>
             <RefreshCw className={refreshing ? 'spin' : ''} />刷新
           </button>
@@ -362,6 +517,122 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
         </div>
       )}
 
+      {scanOpen && (
+        <section className="scan-panel" aria-label="全局扫描">
+          <div className="scan-head">
+            <span className="scan-icon" aria-hidden><Search size={16} /></span>
+            <div className="scan-head-copy">
+              <b>全局扫描</b>
+              <span>在本机固定磁盘和你添加的文件夹里找可以加载的 GGUF。只读文件名与体积，不会改动文件；选好后再决定原地加入还是移入模型目录。</span>
+            </div>
+            <button className="btn ghost sm" onClick={() => setScanOpen(false)}><X />收起</button>
+          </div>
+
+          <div className="scan-controls">
+            <div className="scan-folder-form">
+              <input
+                className="settings-input"
+                value={scanFolderInput}
+                onChange={event => setScanFolderInput(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addScanFolder() } }}
+                placeholder="加一个要扫的文件夹，例如 E:\Models（固定磁盘每次都会扫）"
+                aria-label="要扫描的文件夹"
+                spellCheck={false}
+                disabled={!!scan?.running}
+              />
+              <button className="btn ghost sm" disabled={!!scan?.running || !scanFolderInput.trim()} onClick={addScanFolder}>添加文件夹</button>
+            </div>
+            <div className="scan-actions">
+              {scan?.running ? (
+                <button className="btn ghost sm" disabled={scanAction === 'scan-cancel'} onClick={() => void cancelScan()}>
+                  {scanAction === 'scan-cancel' ? <Loader2 className="spin" /> : <X />}取消扫描
+                </button>
+              ) : (
+                <button className="btn primary sm" disabled={scanAction === 'scan'} onClick={() => void startScan()}>
+                  {scanAction === 'scan' ? <Loader2 className="spin" /> : <Search />}{scan?.done ? '重新扫描' : '开始扫描'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {scanFolders.length > 0 && (
+            <div className="scan-folders">
+              <span className="scan-folders-label">额外扫描：</span>
+              {scanFolders.map(folder => (
+                <span className="scan-folder-chip" key={folder} title={folder}>
+                  <FolderOpen size={12} />
+                  <span>{folder}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除 ${folder}`}
+                    disabled={!!scan?.running}
+                    onClick={() => setScanFolders(prev => prev.filter(item => item !== folder))}
+                  ><X size={11} /></button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {scan?.running && (
+            <div className="scan-progress" role="status">
+              <Loader2 className="spin" />
+              <span>
+                正在扫描：已查看 {scan.directoriesScanned.toLocaleString()} 个文件夹，发现 {scan.found} 份模型
+                {scan.roots.length ? ` · 范围 ${scan.roots.join('、')}` : ''}
+              </span>
+            </div>
+          )}
+
+          {scan?.error && !scan.running && <div className="scan-error">{scan.error}</div>}
+
+          {scan?.done && !scan.running && !scan.error && (
+            <div className="scan-results">
+              {scan.cancelled && <div className="scan-note">扫描已取消，下面是取消前找到的 {scan.results.length} 份模型。</div>}
+              {scan.results.length === 0 ? (
+                <div className="scan-empty">
+                  <b>没有发现新的模型</b>
+                  <span>模型目录里已有的，以及分片、视觉投影器、附属权重和小于 50 MB 的文件不会列出。</span>
+                </div>
+              ) : (
+                <>
+                  <div className="scan-note">
+                    找到 {scan.results.length} 份不在当前模型目录里的模型。原地加入不改动原文件；移入模型目录会把文件搬进当前下载目录（跨盘会先复制），之后与普通模型一样可以删除。
+                  </div>
+                  <ul className="scan-result-list">
+                    {scan.results.map(hit => {
+                      const addKey = `add:${hit.path}`
+                      const moveKey = `move:${hit.path}`
+                      return (
+                        <li className="scan-result" key={hit.path}>
+                          <div className="scan-result-copy">
+                            <b className="scan-result-name" title={hit.fileName}>{hit.display || hit.fileName}</b>
+                            <span className="scan-result-meta">
+                              {hit.sizeLabel} · <span className="scan-result-dir" title={hit.path}>{hit.directory}</span>
+                            </span>
+                          </div>
+                          <div className="scan-result-actions">
+                            <button className="btn primary sm" disabled={!!scanAction} onClick={() => void handleScanHit(hit, 'add')}>
+                              {scanAction === addKey ? <Loader2 className="spin" /> : <FolderOpen />}原地加入
+                            </button>
+                            <button className="btn ghost sm" disabled={!!scanAction} title="把文件搬进当前模型下载目录" onClick={() => void handleScanHit(hit, 'move')}>
+                              {scanAction === moveKey ? <Loader2 className="spin" /> : <Download />}移入模型目录
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+
+          {!scan && (
+            <div className="scan-note">还没有扫描过。点「开始扫描」会检查本机固定磁盘；要扫移动盘或某个特定目录，先在上面把它加进来。</div>
+          )}
+        </section>
+      )}
+
       <div className="section-head">
         <div>
           <h2>本机模型</h2>
@@ -400,8 +671,11 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
           <div className="empty-state">
             <div className="empty-state-icon"><ShieldCheck /></div>
             <h3>本机没有可用模型</h3>
-            <p>到「模型库」按本机内存与显存挑一个可运行的量化档位，下载完成后回到这里启动。</p>
-            <button className="btn primary empty-cta" onClick={event => onOpenLibrary(event.currentTarget)}>前往模型库</button>
+            <p>到「模型库」按本机内存与显存挑一个可运行的量化档位，下载完成后回到这里启动；电脑里别处如果已经有 GGUF，也可以直接全局扫描找出来。</p>
+            <div className="empty-actions">
+              <button className="btn primary" onClick={event => onOpenLibrary(event.currentTarget)}>前往模型库</button>
+              <button className="btn ghost" onClick={() => void openScan()}><Search />全局扫描本机模型</button>
+            </div>
           </div>
         )
         : (
@@ -409,6 +683,7 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
             {names.map(name => {
               const run = running.find(item => sameModel(item.name, name))
               const isBusy = busyName === name
+              const externalPath = externalByName[name]
               return (
                 <article className="model-card" key={name}>
                   <div className="model-top">
@@ -421,15 +696,15 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
                           <span>{runtime?.progress || (run ? '正在关闭模型…' : '正在启动模型…')}</span>
                         </div>
                       ) : (
-                        <div className="model-pub">
+                        <div className="model-pub" title={externalPath || undefined}>
                           {run
                             ? (run.contextLength ? `窗口 ${run.contextLength.toLocaleString()} tokens` : '窗口未知（后端没报）')
-                            : '未驻留 · 启动后才能对话'}
+                            : externalPath ? '未驻留 · 外部位置（原文件不移动）' : '未驻留 · 启动后才能对话'}
                         </div>
                       )}
                     </div>
-                    <span className={`chip ${run ? (run.resident ? 'success' : 'warn') : ''}`}>
-                      {run ? expiresLabel(run.expiresAt) : '可用'}
+                    <span className={`chip ${run ? (run.resident ? 'success' : 'warn') : externalPath ? 'accent' : ''}`}>
+                      {run ? expiresLabel(run.expiresAt) : externalPath ? '外部位置' : '可用'}
                     </span>
                   </div>
 
@@ -444,7 +719,9 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
                   <div className="model-foot">
                     {run ? (
                       <>
-                        <span className="source">关掉后，绑着它的旧会话不能继续发消息，需要新建会话；模型文件可在关闭后删除。</span>
+                        <span className="source">
+                          关掉后，绑着它的旧会话不能继续发消息，需要新建会话；{externalPath ? '外部模型关闭后可以移出列表，不会删原文件。' : '模型文件可在关闭后删除。'}
+                        </span>
                         <span className="grow" />
                         {runtime?.canControl && (
                           <button className="btn ghost sm" disabled={isBusy} onClick={() => void unload(name)}>
@@ -455,13 +732,14 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
                     ) : confirmDelete === name ? (
                       <div className="delete-confirm">
                         <span className="note">
-                          删除会把磁盘上的 GGUF 和下载记录一起移除，不能恢复。
-                          {boundSessions(name) > 0 ? ` 有 ${boundSessions(name)} 个会话绑着这份；删除后这些会话不能继续。` : ''}
+                          {externalPath
+                            ? <>移出只会把这份模型从「我的模型」列表里去掉，磁盘上的原文件不会删除：<code className="scan-path-code">{externalPath}</code></>
+                            : <>删除会把磁盘上的 GGUF 和下载记录一起移除，不能恢复。{boundSessions(name) > 0 ? ` 有 ${boundSessions(name)} 个会话绑着这份；删除后这些会话不能继续。` : ''}</>}
                         </span>
                         <div className="delete-confirm-actions">
                           <button className="btn ghost sm" onClick={() => setConfirmDelete(null)}>取消</button>
-                          <button className="btn danger sm" disabled={isBusy} onClick={() => void remove(name)}>
-                            {isBusy ? <Loader2 className="spin" /> : <Trash2 />}确认删除
+                          <button className={`btn sm ${externalPath ? 'ghost' : 'danger'}`} disabled={isBusy} onClick={() => void remove(name)}>
+                            {isBusy ? <Loader2 className="spin" /> : externalPath ? <X /> : <Trash2 />}{externalPath ? '确认移出' : '确认删除'}
                           </button>
                         </div>
                       </div>
@@ -487,11 +765,19 @@ export function ModelsPage({ toast, onOpenChat, onOpenLibrary }: {
                       </div>
                     ) : (
                       <>
-                        <span className="source">{running.length ? '会先要你确认是否同时驻留' : '启动后新会话默认绑它'}</span>
+                        <span className="source" title={externalPath || undefined}>
+                          {running.length ? '会先要你确认是否同时驻留' : externalPath ? `外部位置：${externalPath}` : '启动后新会话默认绑它'}
+                        </span>
                         <span className="grow" />
-                        <button className="btn danger sm" disabled={isBusy} onClick={() => { setConfirmLoad(null); setConfirmDelete(name) }}>
-                          <Trash2 />删除
-                        </button>
+                        {externalPath ? (
+                          <button className="btn ghost sm" disabled={isBusy} onClick={() => { setConfirmLoad(null); setConfirmDelete(name) }}>
+                            <X />移出列表
+                          </button>
+                        ) : (
+                          <button className="btn danger sm" disabled={isBusy} onClick={() => { setConfirmLoad(null); setConfirmDelete(name) }}>
+                            <Trash2 />删除
+                          </button>
+                        )}
                         {runtime?.canControl !== false && (
                           <button className="btn primary sm" disabled={isBusy} onClick={() => setConfirmLoad(name)}>
                             <Power />启动

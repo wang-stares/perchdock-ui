@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { scheduleAfterPaint } from './postPaint'
 
 const PILL_ITEM_SELECTOR = 'button[data-pill-key]'
 /** 位移超过这个像素才算拖动，否则仍按点击切换。 */
@@ -57,17 +58,46 @@ export function useSlidingPill<K extends string>(activeKey: K, onActivate: (key:
   const [geometry, setGeometry] = useState<PillRect>({ x: 0, y: 0, w: 0, h: 0 })
   const [ready, setReady] = useState(false)
   const [drag, setDrag] = useState<PillDragView | null>(null)
+  const readyMeasured = useRef(false)
   const keysKey = itemKeys.join('|')
+
+  const readGeometry = useCallback((): PillRect | null => {
+    const container = containerRef.current
+    if (!container || !visible) return null
+    const active = readPillItems(container).find(item => item.key === activeKey)
+    return active?.rect ?? null
+  }, [activeKey, visible])
+
+  const applyGeometry = useCallback((next: PillRect) => {
+    setGeometry(prev => (
+      Math.abs(prev.x - next.x) < 0.01 && Math.abs(prev.y - next.y) < 0.01 &&
+      Math.abs(prev.w - next.w) < 0.01 && Math.abs(prev.h - next.h) < 0.01
+        ? prev
+        : next
+    ))
+  }, [])
+
+  const measure = useCallback(() => {
+    const next = readGeometry()
+    if (next) applyGeometry(next)
+  }, [readGeometry, applyGeometry])
 
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container || !visible) return
-    const measure = () => {
-      const active = readPillItems(container).find(item => item.key === activeKey)
-      if (active) setGeometry(active.rect)
-    }
-    measure()
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    // 首帧测量挪到 useEffect（页面已经完成首次布局/绘制）：此时读 rect 不会触发同步强制布局，
+    // 切进设置/统计页时点击事件里也就不会卡着整页 reflow。后续切换仍在这里立即测量，保证气泡跟手。
+    if (readyMeasured.current) measure()
+    let firstReport = true
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      // 注册后的首次回调只是重复通报当前尺寸；若此时再读 rect（或其 offset 尺寸），
+      // 会因刚写回的滑块定位样式弄脏布局而再强制整页布局一次，正好卡在 300ms 过场里。
+      if (firstReport) {
+        firstReport = false
+        return
+      }
+      measure()
+    }) : null
     if (observer) {
       observer.observe(container)
       for (const el of Array.from(container.querySelectorAll<HTMLElement>(PILL_ITEM_SELECTOR))) observer.observe(el)
@@ -77,13 +107,23 @@ export function useSlidingPill<K extends string>(activeKey: K, onActivate: (key:
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [activeKey, keysKey, visible])
+  }, [keysKey, visible, measure])
 
   useEffect(() => {
-    if (ready) return
-    const id = window.requestAnimationFrame(() => setReady(true))
-    return () => window.cancelAnimationFrame(id)
-  }, [ready])
+    if (!visible || ready) return
+    // 等首帧完成布局与绘制后再量（连着两帧 rAF）：这时布局是干净的，读几何不会强制整页 reflow；
+    // 同页多个滑块共用一批读取，读完再统一落几何，下一帧再亮出气泡，保持「先落位、再淡入」的观感。
+    let rafReady = 0
+    const cancel = scheduleAfterPaint(readGeometry, next => {
+      readyMeasured.current = true
+      if (next) applyGeometry(next)
+      rafReady = window.requestAnimationFrame(() => setReady(true))
+    })
+    return () => {
+      cancel()
+      window.cancelAnimationFrame(rafReady)
+    }
+  }, [ready, visible, readGeometry, applyGeometry])
 
   useEffect(() => () => { stopListeners.current?.() }, [])
 

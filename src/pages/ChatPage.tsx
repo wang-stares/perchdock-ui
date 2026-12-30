@@ -1,7 +1,9 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Archive, ArchiveRestore, ArrowUp, Bot, Boxes, Brain, Check, ChevronDown, ChevronRight, CircleStop, Download, Folder, FolderTree, Globe, Lock, Loader2, MessageSquarePlus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Pin, Play, Plug, Plus, Power, Search, Shield, ShieldCheck, Sparkles, Target, Trash2, Upload, X } from 'lucide-react'
 import { surface, surfaceReset, useSurfaces } from '../motion/surface'
+import { whenMorphSettled } from '../motion/sweep'
+import { usePageActivation, isPageParked } from '../motion/page'
 import { agentApi, api, streamAgent, streamChat } from '../api'
 import { ModeSwitch } from '../components/ModeSwitch'
 import { WorkspacePanel } from '../components/WorkspacePanel'
@@ -582,6 +584,11 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
     setRunThinking('')
   }
 
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+  const activationSeq = useRef(0)
   const active = sessions.find(s => s.id === activeId) || null
   // 搜索在本地过滤：会话已经整份在内存里，再起一个后端索引只会多一层不一致。
   // 标题与正文都搜，预览只显示最后一条，但搜到的是整段会话。归档单独成组，默认收起来。
@@ -638,34 +645,91 @@ export const ChatPage = memo(function ChatPage({ toast, agent, sendKey, chatFont
 
   useEffect(() => {
     let alive = true
+    let cancelWait: (() => void) | null = null
     async function boot() {
+      let outcome: { list: Awaited<ReturnType<typeof api.sessions>>; chatModels: ChatModels } | null = null
+      let bootError = ''
       try {
         const [list, chatModels] = await Promise.all([api.sessions(agent), api.chatModels()])
         if (!alive) return
-        setSessions(list.sessions)
-        setModels(chatModels)
-        setLoaded(chatModels.loaded ?? [])
-        if (chatModels.busy) toast(`内核正在${chatModels.busy}，完成后刷新就会看到运行态`)
+        outcome = { list, chatModels }
+      } catch (e) {
+        if (!alive) return
+        bootError = e instanceof Error ? e.message : '对话内核未启动'
+      }
+      if (!alive) return
+      const apply = () => {
+        if (!alive) return
+        if (bootError || !outcome) {
+          setError(bootError)
+          setLoading(false)
+          return
+        }
+        const { list, chatModels } = outcome
         const openSessions = list.sessions.filter(session => !session.archived)
         const pick = list.lastSessionId && openSessions.some(s => s.id === list.lastSessionId)
           ? list.lastSessionId
           : openSessions[0]?.id
-        if (pick) {
-          setActiveId(pick)
-          const found = openSessions.find(s => s.id === pick)
-          setMessages(found ? toUi(found.turns) : [])
-          void activateSessionWorkspace(pick)
-        } else {
-          setWorkspaceReady(true)
-          setWorkspaceEpoch(v => v + 1)
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : '对话内核未启动')
-      } finally { if (alive) setLoading(false) }
+        // 首访过场期间先把会话/历史留到转场结束再渲染，并用 startTransition 把几十条 Markdown
+        // 的解析切到后台并发渲染（每条 4–5ms 一片），不要在 300ms 缩放动画里阻塞整帧。
+        startTransition(() => {
+          setSessions(list.sessions)
+          setModels(chatModels)
+          setLoaded(chatModels.loaded ?? [])
+          if (pick) {
+            setActiveId(pick)
+            const found = openSessions.find(s => s.id === pick)
+            setMessages(found ? toUi(found.turns) : [])
+          } else {
+            setWorkspaceReady(true)
+            setWorkspaceEpoch(v => v + 1)
+          }
+          setLoading(false)
+        })
+        if (chatModels.busy) toast(`内核正在${chatModels.busy}，完成后刷新就会看到运行态`)
+        if (pick) void activateSessionWorkspace(pick)
+      }
+      cancelWait = whenMorphSettled(apply)
     }
     void boot()
-    return () => { alive = false }
+    return () => {
+      alive = false
+      cancelWait?.()
+    }
   }, [])
+
+  // 保活页面重新回到台上时静默核对一次会话与运行态（不重置输入、不闪 loading，也不在转场动画里改 DOM）。
+  usePageActivation('chat', () => {
+    const seq = ++activationSeq.current
+    void (async () => {
+      try {
+        const [list, chatModels] = await Promise.all([api.sessions(agent), api.chatModels()])
+        if (seq !== activationSeq.current) return
+        whenMorphSettled(() => {
+          if (seq !== activationSeq.current || isPageParked('chat')) return
+          const prevSessions = sessionsRef.current
+          const sameSessions = JSON.stringify(prevSessions) === JSON.stringify(list.sessions)
+          const activeNow = activeIdRef.current
+          const prevActiveSession = prevSessions.find(session => session.id === activeNow)
+          const nextActiveSession = list.sessions.find(session => session.id === activeNow)
+          const turnsChanged = !!nextActiveSession && JSON.stringify(prevActiveSession?.turns ?? []) !== JSON.stringify(nextActiveSession.turns ?? [])
+          const sameModels = JSON.stringify(models) === JSON.stringify(chatModels)
+          const nextLoaded = chatModels.loaded ?? []
+          const sameLoaded = JSON.stringify(loaded) === JSON.stringify(nextLoaded)
+          if (sameSessions && !turnsChanged && sameModels && sameLoaded) return
+          startTransition(() => {
+            if (!sameSessions) setSessions(list.sessions)
+            if (turnsChanged && nextActiveSession) {
+              stickToBottom.current = true
+              setMessages(toUi(nextActiveSession.turns))
+            }
+            if (!sameModels) setModels(chatModels)
+            if (!sameLoaded) setLoaded(nextLoaded)
+          })
+        })
+      } catch { /* 刷新失败保持现有会话即可 */ }
+    })()
+  })
 
   // 流式跟底：不再对每个 token 调一次 smooth scroll——那会不停重启动画，长回答时持续掉帧。
   // 直接按帧贴住 scrollTop；用户往上翻看历史时 stickToBottom 变 false，不会被拽回来。

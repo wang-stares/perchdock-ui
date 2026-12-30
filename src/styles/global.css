@@ -186,6 +186,7 @@ a { color: inherit; text-decoration: none; }
 .shot-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .shot-carriage { position: absolute; inset: 0; }
 .shot-page { position: absolute; inset: 0; overflow: hidden; background: transparent; }
+.shot-page.is-parked { visibility: hidden; pointer-events: none; }
 .shot-body { position: absolute; inset: 0; overflow: auto; }
 .shot-stage.morphing { overflow: hidden; z-index: 20; }
 .shot-stage.morphing .shot-carriage { overflow: hidden; }
@@ -2070,6 +2071,80 @@ button.strip-chip:hover { background: var(--surface-hover); }
 @media (max-width: 720px) {
   .gpu-offer { flex-direction: column; }
   .gpu-offer-actions { justify-content: flex-start; }
+}
+
+/* ── 全局扫描面板（我的模型页）：固定磁盘 + 自选文件夹找外部 GGUF ───── */
+.scan-panel {
+  margin: 0 0 var(--sp-5); padding: var(--sp-5) var(--sp-6);
+  background: var(--surface); border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  display: flex; flex-direction: column; gap: var(--sp-4);
+}
+.scan-head { display: flex; align-items: flex-start; gap: var(--sp-4); }
+.scan-icon {
+  width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center;
+  border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-text);
+}
+.scan-head-copy { flex: 1; min-width: 0; }
+.scan-head-copy b { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.scan-head-copy span { display: block; margin-top: var(--sp-1); font-size: var(--fs-body); line-height: var(--lh-normal); color: var(--text-2); }
+.scan-controls { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.scan-folder-form { display: flex; align-items: center; gap: var(--sp-3); flex: 1 1 320px; min-width: 0; }
+.scan-folder-form .settings-input { flex: 1; min-width: 0; }
+.scan-actions { display: flex; align-items: center; gap: var(--sp-3); margin-left: auto; }
+.scan-folders { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--text-3); }
+.scan-folders-label { flex: none; }
+.scan-folder-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 320px; height: 26px;
+  padding: 0 6px 0 var(--sp-3); border-radius: var(--radius-pill);
+  background: var(--surface-soft); color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.scan-folder-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-folder-chip > button {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer;
+}
+.scan-folder-chip > button:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.scan-folder-chip svg { width: 12px; height: 12px; flex: none; }
+.scan-progress {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-sm);
+  background: var(--surface-soft); color: var(--text-2);
+  font-size: var(--fs-body); line-height: var(--lh-snug);
+}
+.scan-progress svg { width: 14px; height: 14px; flex: none; }
+.scan-progress span { min-width: 0; overflow-wrap: anywhere; }
+.scan-note { font-size: var(--fs-body); line-height: var(--lh-normal); color: var(--text-2); }
+.scan-error {
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-sm);
+  background: var(--danger-soft); color: var(--danger);
+  font-size: var(--fs-body); line-height: var(--lh-snug);
+}
+.scan-results { display: flex; flex-direction: column; gap: var(--sp-3); }
+.scan-empty {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-4) var(--sp-5); border-radius: var(--radius-sm);
+  background: var(--surface-soft); font-size: var(--fs-body);
+}
+.scan-empty b { font-weight: var(--fw-semibold); }
+.scan-empty span { color: var(--text-3); line-height: var(--lh-normal); }
+.scan-result-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.scan-result {
+  display: flex; align-items: center; gap: var(--sp-4); min-width: 0;
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-sm);
+  background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line);
+}
+.scan-result-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scan-result-name { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-result-meta { font-size: var(--fs-meta); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-result-dir { font-family: var(--mono, monospace); }
+.scan-result-actions { display: flex; align-items: center; gap: var(--sp-3); flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.scan-path-code { font-size: var(--fs-meta); word-break: break-all; }
+.empty-state .empty-actions { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-5); }
+@media (max-width: 720px) {
+  .scan-result { flex-direction: column; align-items: stretch; }
+  .scan-result-actions { justify-content: flex-start; }
 }
 
 /* ── font library ───────────────────────────────────────────────── */

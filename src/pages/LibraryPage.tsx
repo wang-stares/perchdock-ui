@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownToLine, ChevronRight, Cpu, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { api } from '../api'
+import { whenMorphSettled } from '../motion/sweep'
 import { HardwarePopover } from '../components/HardwarePopover'
 import type { AppSettings, CatalogModel, DownloadJob, HardwareProfile, ModelFit, ModelSourcesState, ModelVariant, ModelWeightOption, ModelWeightPlan, Recommendation } from '../types'
 
@@ -183,13 +184,21 @@ function WeightPicker({ model, plan, loading, error, busy, onClose, onDownload }
 }
 
 /**
- * 换页会卸载本页：目录结果挂在模块上，重新挂载直接复用，60 秒内不重拉。
- * 每次挂载都重拉一次，响应会落在转场中间——「全部」列表几十张卡时就是一次上百毫秒的长帧。
+ * 目录结果挂在模块上，重新挂载直接复用；「全部」列表 60 秒内不重拉，
+ * 避免响应落在换页转场中间——几十张卡一次渲染就是上百毫秒的长帧。
+ * 推荐页另外先展示内存/后端磁盘里的上次结果，后台刷新完再替换。
  */
 const CACHE_MS = 60_000
+const SEARCH_CACHE_LIMIT = 16
 const catalogCache = {
-  recommend: { items: [] as Recommendation[], at: 0 },
-  search: { models: [] as CatalogModel[], query: '', grouping: '', at: 0 },
+  recommend: { items: [] as Recommendation[] },
+  search: new Map<string, { models: CatalogModel[]; warning: string; at: number }>(),
+}
+
+/** 前端搜索缓存按「合并方式 + 归一化搜索词」存，来回改词/退格都能秒开；最多留最近 16 条。 */
+function searchCacheKey(query: string, grouping: string) {
+  const normalized = query.trim().toLowerCase().replace(/\s+/g, ' ') || 'gguf'
+  return `${grouping}|${normalized}`
 }
 
 export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, toast }: {
@@ -209,10 +218,25 @@ export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, to
   const [planError, setPlanError] = useState('')
   // 只让最后一次点开的请求生效：期间点了别的卡，旧结果直接丢掉。
   const planSeq = useRef(0)
-  // 后台校准的序号：只让最后一次 loadRecommend 发起的校准生效。
-  const refineSeq = useRef(0)
+  // 推荐加载与后台校准共用的序号：只让最后一次 loadRecommend 发起的请求生效。
+  const recommendSeq = useRef(0)
   const refineTimer = useRef<number | null>(null)
-  useEffect(() => () => { if (refineTimer.current) window.clearTimeout(refineTimer.current) }, [])
+  const searchSeq = useRef(0)
+  const searchAbort = useRef<AbortController | null>(null)
+  const prevMode = useRef<'recommend' | 'all'>(mode)
+  useEffect(() => {
+    if (mode !== 'all' && prevMode.current === 'all') {
+      // 离开全部页时搜索会被取消，它不会再走 finally；这里把共享的 loading 收掉，推荐页不会卡在加载态。
+      setLoading(false)
+    }
+    prevMode.current = mode
+  }, [mode])
+  useEffect(() => () => {
+    recommendSeq.current += 1
+    searchSeq.current += 1
+    searchAbort.current?.abort()
+    if (refineTimer.current) window.clearTimeout(refineTimer.current)
+  }, [])
   const [models, setModels] = useState<CatalogModel[]>([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
@@ -232,40 +256,119 @@ export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, to
   }, [])
 
   async function loadRecommend(force = false) {
-    const hit = !force && catalogCache.recommend.items.length > 0 && Date.now() - catalogCache.recommend.at < CACHE_MS
-    if (hit) { setRecommendations(catalogCache.recommend.items); setLoading(false); return }
-    setLoading(true); setWarning('')
+    const seq = ++recommendSeq.current
+    if (refineTimer.current) {
+      window.clearTimeout(refineTimer.current)
+      refineTimer.current = null
+    }
+    setWarning('')
+
+    let shownCached = false
+    const cachedCancel: { current: (() => void) | null } = { current: null }
+    const presentCached = (items: Recommendation[]) => {
+      if (!items.length) return
+      shownCached = true
+      cachedCancel.current = whenMorphSettled(() => startTransition(() => {
+        cachedCancel.current = null
+        if (seq !== recommendSeq.current) return
+        setRecommendations(items)
+        setLoading(false)
+      }))
+    }
+
+    // 有内存缓存就先画出来；没有就向后端要磁盘缓存（重启后仍能用），都不挡后台刷新。
+    if (catalogCache.recommend.items.length > 0) {
+      presentCached(catalogCache.recommend.items)
+    } else {
+      try {
+        const cached = await api.recommendCached()
+        if (seq !== recommendSeq.current) return
+        if (cached.items.length > 0) {
+          catalogCache.recommend = { items: cached.items }
+          presentCached(cached.items)
+        }
+      } catch { /* 缓存接口不可用时照常走远程推荐，不弹错 */ }
+    }
+    if (!shownCached) setLoading(true)
+
     try {
-      const data = await api.recommend()
-      catalogCache.recommend = { items: data, at: Date.now() }
-      setRecommendations(data)
+      const data = await api.recommend(force)
+      if (seq !== recommendSeq.current) return
+      if (!data.length && shownCached) {
+        setLoading(false)
+        setWarning('推荐目录暂时没有返回结果，已保留上次内容')
+        return
+      }
+      cachedCancel.current?.()
+      catalogCache.recommend = { items: data }
+      whenMorphSettled(() => startTransition(() => {
+        if (seq !== recommendSeq.current) return
+        setRecommendations(data)
+        setLoading(false)
+      }))
       // 首屏只按文件大小估；GGUF 头里的层数/KV 头数要真去读，读到后按 key 替换对应卡，慢也不挡首屏。
       // 校准期间用户又点了重新拉取/切来源时，旧校准结果直接丢掉，别把上一轮的口径盖回来。
-      const seq = ++refineSeq.current
       // 校准放到换页转场播完之后再发：它回来时会整组换掉四张卡，落在转场中间就是一次长帧。
-      if (refineTimer.current) window.clearTimeout(refineTimer.current)
       refineTimer.current = window.setTimeout(() => {
         void api.refine().then(refined => {
-          if (seq !== refineSeq.current || !refined.length) return
+          if (seq !== recommendSeq.current || !refined.length) return
           setRecommendations(prev => {
+            if (seq !== recommendSeq.current) return prev
             const byKey = new Map(refined.map(item => [item.model.key, item]))
-            return prev.map(item => byKey.get(item.model.key) ?? item)
+            const next = prev.map(item => byKey.get(item.model.key) ?? item)
+            catalogCache.recommend = { items: next }
+            return next
           })
         }).catch(() => { /* 校准失败就保持旧口径，不弹错 */ })
       }, 700)
     } catch (e) {
+      if (seq !== recommendSeq.current) return
       setWarning(e instanceof Error ? e.message : '模型来源暂时不可用')
-    } finally { setLoading(false) }
+      setLoading(false)
+    }
   }
 
   async function loadAll(search: string, pageNo = 1, append = false, force = false) {
-    const hit = !force && !append && pageNo === 1 && catalogCache.search.models.length > 0
-      && catalogCache.search.query === search && catalogCache.search.grouping === grouping
-      && Date.now() - catalogCache.search.at < CACHE_MS
-    if (hit) { setModels(catalogCache.search.models); setPage(1); setLoading(false); return }
-    setLoading(true); setWarning('')
+    const firstPage = !append && pageNo === 1
+    const cacheKey = searchCacheKey(search, grouping)
+    if (firstPage && !force) {
+      const cached = catalogCache.search.get(cacheKey)
+      if (cached && Date.now() - cached.at < CACHE_MS) {
+        searchSeq.current += 1
+        searchAbort.current?.abort()
+        searchAbort.current = null
+        setModels(cached.models)
+        setWarning(cached.warning)
+        setPage(1)
+        setLoading(false)
+        return
+      }
+    }
+
+    // 新搜索取消上一条还没回来的请求；序号再兜一层，旧响应绝不能晚到覆盖新结果。
+    const seq = ++searchSeq.current
+    searchAbort.current?.abort()
+    const controller = new AbortController()
+    searchAbort.current = controller
+    setLoading(true)
+    setWarning('')
+
+    let localPreview = false
+    let remoteSuccess = false
+    if (firstPage && !force) {
+      // 本地快照先秒出（不发额外远程请求）；远程结果回来后再替换。
+      void api.search(search, 1, 24, grouping, { local: true, signal: controller.signal }).then(local => {
+        if (seq !== searchSeq.current || remoteSuccess || local.models.length === 0) return
+        localPreview = true
+        setModels(local.models)
+        setPage(1)
+      }).catch(() => { /* 本地还没有快照就安心等远程结果 */ })
+    }
+
     try {
-      const data = await api.search(search, pageNo, 24, grouping)
+      const data = await api.search(search, pageNo, 24, grouping, { signal: controller.signal, refresh: force })
+      if (seq !== searchSeq.current) return
+      remoteSuccess = true
       setModels(prev => {
         if (!append) return data.models
         // 每一页各自合并，翻页直接拼会把落在不同页、不同来源的同一个模型再画一张卡。
@@ -278,20 +381,45 @@ export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, to
         }
         return next
       })
-      if (!append && pageNo === 1) catalogCache.search = { models: data.models, query: search, grouping, at: Date.now() }
+      if (firstPage && !data.warning) {
+        catalogCache.search.set(cacheKey, { models: data.models, warning: data.warning, at: Date.now() })
+        if (catalogCache.search.size > SEARCH_CACHE_LIMIT) {
+          const oldest = catalogCache.search.keys().next().value
+          if (oldest !== undefined) catalogCache.search.delete(oldest)
+        }
+      }
       setPage(pageNo)
-      if (data.warning) setWarning(data.warning)
+      setWarning(data.warning)
     } catch (e) {
-      setWarning(e instanceof Error ? e.message : '模型来源暂时不可用')
-    } finally { setLoading(false) }
+      if (seq !== searchSeq.current || controller.signal.aborted) return
+      const message = e instanceof Error ? e.message : '模型来源暂时不可用'
+      setWarning(localPreview ? `本地目录结果已先显示，远程刷新失败：${message}` : message)
+    } finally {
+      if (seq === searchSeq.current) {
+        setLoading(false)
+        if (searchAbort.current === controller) searchAbort.current = null
+      }
+    }
   }
 
   useEffect(() => { void loadRecommend() }, [])
   useEffect(() => {
-    if (mode !== 'all') return
-    // 停手 260ms 就查：再长就不是「防抖」而是「等它反应」。
-    const timer = window.setTimeout(() => { void loadAll(query, 1, false) }, 260)
-    return () => window.clearTimeout(timer)
+    if (mode !== 'all') {
+      searchSeq.current += 1
+      searchAbort.current?.abort()
+      searchAbort.current = null
+      return
+    }
+    // 停手 200ms 就查：本地快照先秒出，远程刷新回来再换掉；再输入会取消上一条请求。
+    const timer = window.setTimeout(() => { void loadAll(query, 1, false) }, 200)
+    return () => {
+      window.clearTimeout(timer)
+      if (searchAbort.current) {
+        searchSeq.current += 1
+        searchAbort.current.abort()
+        searchAbort.current = null
+      }
+    }
   }, [mode, query, grouping])
 
   // 合并方式一变，卡片 key 跟着变（拆分模式带来源后缀），已展开的面板必须收掉。
@@ -406,7 +534,7 @@ export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, to
         <div className="summary-main">
           <span className="summary-kicker">本机适配评估</span>
           <div className="summary-count">
-            <strong>{mode === 'recommend' ? (loading ? '—' : recommendations.length) : (loading ? '—' : models.length)}</strong>
+            <strong>{mode === 'recommend' ? (loading ? '—' : recommendations.length) : (loading && models.length === 0 ? '—' : models.length)}</strong>
             <small>{mode === 'recommend' ? '个推荐模型' : '条目录记录'}</small>
           </div>
         </div>
@@ -470,7 +598,7 @@ export function LibraryPage({ hardware, settings, onChange, onHardware, jobs, to
                     <div className="model-avatar" aria-hidden>{avatarText(rec.model)}</div>
                     <div className="model-title">
                       <div className="model-name">{rec.model.displayName}</div>
-                      <div className="model-pub">{rec.model.publisher} · {rec.model.parameterLabel} · 匹配 {Math.round(rec.score)} · {downloads(rec.model.downloads)} 次下载</div>
+                      <div className="model-pub">{rec.model.publisher} · {rec.model.parameterLabel} · {rec.roleLabel ?? '通用'} · 匹配 {Math.round(rec.score)} · {downloads(rec.model.downloads)} 次下载</div>
                     </div>
                     <span className={`chip ${chip.cls} fit-pill`}>{chip.label}</span>
                   </div>

@@ -186,6 +186,11 @@ export function BrowserPane({ toast, active = true }: { toast: (message: string)
     const apply = () => {
       const el = embedRef.current
       if (!el) return
+      // 页面被保活藏起来时几何仍在，但原生子视图必须收起；否则切到别的页它还会浮在上面。
+      if (el.closest('.shot-page.is-parked')) {
+        void hideBrowserHost()
+        return
+      }
       const rect = el.getBoundingClientRect()
       const covered = !!document.querySelector(OVERLAY_SELECTOR)
       const inView = rect.width >= 2 && rect.height >= 2

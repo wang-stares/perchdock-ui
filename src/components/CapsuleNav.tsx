@@ -5,6 +5,7 @@ import { APP_VERSION } from '../version'
 import { getRuntimeVersion } from '../api'
 import { useMotionEnabled } from '../motion/surface'
 import { BrandMark } from './BrandMark'
+import { scheduleOriginCacheRefresh } from '../motion/originCache'
 
 const items: { key: PageKey; label: string; icon: typeof Boxes }[] = [
   { key: 'library', label: '模型库', icon: Boxes },
@@ -128,7 +129,15 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
   // 收起途中：面板在变窄，标签原地淡出，播完才摘；展开时立刻清掉。
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<number | null>(null)
-  useEffect(() => () => { if (leaveTimer.current) window.clearTimeout(leaveTimer.current) }, [])
+  useEffect(() => {
+    scheduleOriginCacheRefresh()
+    return () => { if (leaveTimer.current) window.clearTimeout(leaveTimer.current) }
+  }, [])
+  useEffect(() => {
+    scheduleOriginCacheRefresh()
+    const timer = window.setTimeout(scheduleOriginCacheRefresh, COLLAPSE_MS + 40)
+    return () => window.clearTimeout(timer)
+  }, [expanded, leaving])
 
   const shownVersion = getRuntimeVersion() || APP_VERSION
   const versionMismatch = !!getRuntimeVersion() && getRuntimeVersion() !== APP_VERSION
@@ -147,12 +156,7 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
     onToggle()
   }
 
-  function startDrag(event: ReactPointerEvent<HTMLElement>) {
-    if (event.button !== 0 || locked) return
-    const button = (event.target as Element).closest<HTMLButtonElement>('.nav-item[data-nav]')
-    if (!button || !event.currentTarget.contains(button)) return
-    const aside = asideRef.current
-    if (!aside) return
+  function measureDragItems(aside: HTMLElement): DragItem[] {
     const asideRect = aside.getBoundingClientRect()
     const items: DragItem[] = []
     for (const el of Array.from(aside.querySelectorAll<HTMLButtonElement>('.nav-item[data-nav]'))) {
@@ -169,20 +173,29 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
         center: rect.top - asideRect.top + rect.height / 2,
       })
     }
-    const from = items.find(item => item.key === button.dataset.nav)
-    if (!from) return
+    return items
+  }
+
+  function startDrag(event: ReactPointerEvent<HTMLElement>) {
+    if (event.button !== 0 || locked) return
+    const button = (event.target as Element).closest<HTMLButtonElement>('.nav-item[data-nav]')
+    if (!button || !event.currentTarget.contains(button)) return
+    const key = button.dataset.nav as PageKey | undefined
+    if (!key) return
+    // 普通点击占绝大多数：指针按下时先不量任何矩形，等拖动真的超过阈值才补量，
+    // 避免每次换页点击都在 pointerdown 里做一串 getBoundingClientRect 强制整页布局。
     suppressClick.current = false
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      fromKey: from.key,
+      fromKey: key,
       moved: false,
-      items,
-      baseTop: from.top,
-      minTop: Math.min(...items.map(item => item.top)),
-      maxTop: Math.max(...items.map(item => item.top)),
-      target: from.key,
+      items: [],
+      baseTop: 0,
+      minTop: 0,
+      maxTop: 0,
+      target: key,
     }
   }
 
@@ -193,6 +206,16 @@ export function CapsuleNav({ page, onNavigate, runningDownloads, backend, expand
     const dy = event.clientY - current.startY
     if (!current.moved) {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+      const aside = asideRef.current
+      if (!aside) return
+      const items = measureDragItems(aside)
+      const from = items.find(item => item.key === current.fromKey)
+      if (!from) return
+      current.items = items
+      current.baseTop = from.top
+      current.minTop = Math.min(...items.map(item => item.top))
+      current.maxTop = Math.max(...items.map(item => item.top))
+      current.target = from.key
       current.moved = true
       event.currentTarget.setPointerCapture(event.pointerId)
     }

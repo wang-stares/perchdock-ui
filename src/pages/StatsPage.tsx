@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, BarChart3, Bot, Clock3, Coins, FolderKanban, Layers, MessageSquareText, RefreshCw, Wrench } from 'lucide-react'
 import { api } from '../api'
 import type { KindUsage, ProjectUsage, RecentUsage, StatsDashboard, StatsRange, UsageTotals } from '../types'
 import { useSlidingPill } from '../motion/slidingPill'
+import { whenMorphSettled } from '../motion/sweep'
+import { usePageActivation, isPageParked } from '../motion/page'
 
 const RANGE_OPTIONS: { value: StatsRange; label: string }[] = [
   { value: 'today', label: '今日' },
@@ -166,25 +168,50 @@ export function StatsPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const requestSeq = useRef(0)
+  const dataSig = useRef('')
 
   async function load(silent = false) {
     const seq = ++requestSeq.current
     if (!silent) setLoading(true)
     setRefreshing(true)
+    const apply = (update: () => void) => {
+      // 首访过场期间等缩放播完再提交整页统计内容；即使数据比动画先回来，也不在动画里重排 1600 个节点。
+      whenMorphSettled(() => {
+        if (seq !== requestSeq.current) return
+        startTransition(() => {
+          update()
+          setLoading(false)
+          setRefreshing(false)
+        })
+      })
+    }
     try {
       const next = await api.stats(range, project)
       if (seq !== requestSeq.current) return
-      setData(next)
-      setError('')
+      const sig = JSON.stringify(next)
+      apply(() => { dataSig.current = sig; setData(next); setError('') })
     } catch (e) {
       if (seq !== requestSeq.current) return
-      setError(e instanceof Error ? e.message : '读取用量统计失败')
-    } finally {
-      if (seq === requestSeq.current) {
-        setLoading(false)
-        setRefreshing(false)
-      }
+      apply(() => setError(e instanceof Error ? e.message : '读取用量统计失败'))
     }
+  }
+
+  /** 回到缓存页时的静默核对：不显示转圈、不改 loading；数据没变就完全不提交。 */
+  async function revalidate() {
+    const seq = ++requestSeq.current
+    try {
+      const next = await api.stats(range, project)
+      if (seq !== requestSeq.current) return
+      const sig = JSON.stringify(next)
+      whenMorphSettled(() => {
+        if (seq !== requestSeq.current || isPageParked('stats') || sig === dataSig.current) return
+        startTransition(() => {
+          dataSig.current = sig
+          setData(next)
+          setError('')
+        })
+      })
+    } catch { /* 静默核对失败保留现有数据，下次回来再试 */ }
   }
 
   useEffect(() => {
@@ -192,6 +219,11 @@ export function StatsPage() {
     // 只在时间范围或项目切换时重新取数；load 只读本次渲染的 range / project 与 setter。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range, project])
+
+  useEffect(() => () => { requestSeq.current += 1 }, [])
+
+  // 保活页面重新回到台上时静默补一次最新数据（与以前重新挂载一样的时效，但不丢滚动位置和时间范围）。
+  usePageActivation('stats', () => { void revalidate() })
 
   const projectRows = useMemo(() => {
     const rows = data?.projects ?? []
